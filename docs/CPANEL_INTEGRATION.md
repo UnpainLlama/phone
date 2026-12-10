@@ -2,40 +2,37 @@
 
 ## Current boundary
 
-Phone does not implement CPANEL enforcement. The project contains no local NORMAL/OFF state, GateRecord, AckJournal, PanelBindingRecord, AlarmRegistry, protocol receiver, acknowledgement journal, panel binding, OFF screen or restoration mechanism.
+Phone does not implement CPANEL enforcement and must not create a second NORMAL/OFF source of truth. The CPANEL repository currently exposes a protected-receiver transport probe/prototype, not the production shared-library callback and adapter API required by Phone.
 
-The current CPANEL repository includes a protected-receiver transport probe. Its gate-library module is a prototype and does not yet expose the production participating-app callback and adapter API required by Phone. This app therefore does not invent a compile-time API or add a temporary gate implementation.
+Phone retains a narrow `PhoneAppGateCallbacks` boundary with app-owned consequences. There are no Phone-owned gate records, protocol receivers, acknowledgement journals, panel bindings, alarm registries, independent restoration flows, OFF screen, AlarmManager jobs or WorkManager jobs.
 
-## App-owned callback responsibilities
+## App-owned responsibilities
 
-PhoneAppGateCallbacks isolates the two app-specific responsibilities described in the CPANEL integration requirements:
+The app has no Phone-owned scheduled jobs to cancel or restore. Contacts and call-history reads are foreground provider queries. Favorite references are local display state.
 
-- onTurnedOff(): this increment has no app-owned background work or durable call records to stop or flush. The only transient UI value is held in SavedStateHandle.
-- onRestored(): there is no managed work to re-register in this increment.
+Android Telecom requires a system-bound `InCallService` for a genuine default dialler. Android binds it for incoming and ongoing calls; it must remain declared and usable while Phone holds the dialler role. Disabling or hiding this service can cause Android to revoke the role and fall back to the preloaded dialler.
 
-These are provisional app-owned methods, not a replacement callback contract. When the production library API is available, add a narrow adapter implementing the actual library contract and delegate to these methods.
+This creates a CPANEL integration point that must be resolved against the production library contract: the library must define how its OFF policy applies to OS-initiated Telecom service bindings and existing calls without breaking Android's mandatory dialler role, emergency-call handling or user safety. Phone must not invent a second gate flag, silently disable the service, or claim that this interaction is already enforced.
 
-## Future integration points
+## Required integration steps when the production library API is available
 
-1. Extend the production library's base Application class and perform its required early initialization.
-2. Register the app callback implementation at the timing required by the library, before any managed work is registered.
+1. Extend the production library's required Application base class and initialize it at the documented early lifecycle point.
+2. Implement the exact production callback interface and register it before any Phone-managed work is created.
 3. Mark the actual launcher Activity as required by the library's deliberate-launch validation.
-4. Supply the app-specific consequence string resource through the library's supported configuration API.
-5. Route any future Phone-owned scheduled or background work only through the production library's supported adapters.
-6. Let the shared library provide the common OFF screen, gate enforcement and validated launcher restoration.
+4. Supply the configured app-specific consequence string through the library API.
+5. Route future managed jobs only through supported CPANEL scheduling/cancellation adapters.
+6. Explicitly define and test OFF semantics for Telecom-bound incoming call events, active call UI, notifications and calls already in progress. Preserve platform emergency handling and avoid breaking the ROLE_DIALER eligibility contract.
+7. Test a transition to OFF while idle, ringing, dialing, active, on hold and in a second-call/conference state, then test restoration.
 
-## Background-work policy
+## Current user-visible consequence description
 
-Phone currently schedules no alarms or WorkManager jobs and runs no app-owned service or receiver. Do not add direct AlarmManager or WorkManager scheduling for managed tasks. If future work needs cancellation, it must cooperate with the library adapter cancellation path and propagate coroutine cancellation.
+Phone's app-owned launch and dialler UI may be subject to the eventual CPANEL app policy. Android owns the Telecom service and system call lifecycle; Phone does not currently claim a complete CPANEL OFF-mode guarantee for calls or OS-bound Telecom callbacks. This must be settled with the production shared-library contract before release.
 
-## App-specific OFF consequence
+## Prohibited duplicate implementations
 
-While Phone is OFF, users cannot start a new dialler hand-off from Phone. Calls already handed to Android's system phone app are owned by that separate app and are outside Phone's control. This increment has no app-managed background work.
-
-## Explicit non-goals
-
-- Do not create an app-local persisted operating state.
-- Do not implement a TURN_OFF receiver or independent remote restoration path.
-- Do not provide an alternative OFF screen or restore action.
-- Do not permit widgets, notifications, deep links or background intents to reopen Phone around the library gate.
-- Do not copy shared-library records into app preferences or Room.
+- No local persisted NORMAL/OFF state.
+- No independent TURN_OFF receiver or remote restore path.
+- No alternate OFF screen or restore action.
+- No widget, notification or deep-link restoration bypass.
+- No copied shared-library state in preferences or Room.
+- No direct AlarmManager or WorkManager scheduling for managed work.
