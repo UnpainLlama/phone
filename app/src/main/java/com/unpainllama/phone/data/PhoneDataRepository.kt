@@ -12,7 +12,8 @@ data class PhoneContact(
     val number: String,
     val photoUri: String?
 ) {
-    val favoriteKey: String get() = "$lookupKey|$number"
+    // Persist a provider lookup key, never a copied address-book record or raw number.
+    val favoriteKey: String get() = lookupKey.ifBlank { "contact:$id" }
 }
 
 data class PhoneCallLogEntry(
@@ -35,7 +36,7 @@ data class PhoneCallLogEntry(
 
 object PhoneDataRepository {
     private const val FAVORITES_PREFS = "phone_favorites_v1"
-    private const val FAVORITES_KEY = "favorite_contact_numbers"
+    private const val FAVORITES_KEY = "favorite_contact_keys"
 
     fun loadContacts(context: Context): List<PhoneContact> {
         val projection = arrayOf(
