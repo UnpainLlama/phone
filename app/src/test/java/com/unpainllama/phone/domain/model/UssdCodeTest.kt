@@ -21,8 +21,15 @@ class UssdCodeTest {
     }
 
     @Test
-    fun rejectsCallForwardingMmiCodeForTelecomHandling() {
+    fun leavesCallForwardingMmiForTelecom() {
         assertNull(UssdCode.parse("**21*+27123456789#"))
+        assertNull(UssdCode.parse("*21*+27123456789#"))
+    }
+
+    @Test
+    fun leavesCallLineIdentificationMmiForTelecom() {
+        assertNull(UssdCode.parse("*31#"))
+        assertNull(UssdCode.parse("#31#"))
     }
 
     @Test
