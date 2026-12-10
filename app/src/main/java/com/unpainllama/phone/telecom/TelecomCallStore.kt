@@ -195,7 +195,9 @@ object TelecomCallStore {
                 id = id,
                 number = handle,
                 displayName = callerName ?: handle.ifBlank { "Unknown caller" },
-                state = details?.state ?: call.state,
+                // Call.Details.state was added after our minimum API; stateOf() falls back
+                // to the legacy Call.state getter on older Android releases.
+                state = stateOf(call),
                 connectTimeMillis = details?.connectTimeMillis ?: 0L,
                 canHold = details != null &&
                     details.callCapabilities and Call.Details.CAPABILITY_HOLD != 0,
