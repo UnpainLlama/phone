@@ -2,51 +2,48 @@
 
 ## Product direction
 
-Phone is a lightweight Android calling front-end with a restrained layout inspired by the iPhone 17 Phone app. It delegates telephone operations to Android instead of reimplementing operating-system call handling.
+A lightweight Android default-phone interface inspired by the supplied iPhone 17 call-screen reference in the repository. The visual approach is white/light, near-black text, thin separators, green call actions and minimal icons. Android Telecom remains the authority for actual call state and operations.
 
-## First increment
+## User-facing screens
 
-### Screens
+- **Favorites:** locally saved references to contacts, with call and message actions.
+- **Recents:** Android call history, All/Missed filter, call back and call details.
+- **Contacts:** searchable phone contacts, favorite toggle, message/call, and system Contacts creation flow.
+- **Keypad:** dial string entry, DTMF keys, leading plus, delete/clear and call action.
+- **Voicemail:** available voicemail call-log entries and provider-delegated playback when a voicemail URI is exposed.
+- **Incoming call:** full-screen notification entry with caller details and answer/decline.
+- **Ongoing call:** timer, mute, DTMF keypad, speaker, hold/resume, add-call hand-off and multiple-call display.
 
-- **Recents:** a clearly labelled placeholder until Android call-history requirements are specified.
-- **Contacts:** opens Android's phone-contact picker and reads only the selected phone-number URI.
-- **Keypad:** enters digits, star, hash and a leading plus; supports deletion and clearing; validates the number; and opens the system dialler with ACTION_DIAL.
+## Calling flow
 
-### First workflow
-
-1. Open Keypad or Contacts.
-2. Enter a number or select a phone number from the system picker.
-3. Review or edit the number on the keypad.
-4. Tap the green call control.
-5. Android opens the system dialler with the number filled in. The user confirms the call there.
-
-This app does not place a call directly and does not need CALL_PHONE.
-
-## Navigation and presentation
-
-The three primary destinations use a small local tab selection. Navigation Compose is not included because this flow does not need a separate navigation dependency. The Compose interface follows a neutral iOS-inspired layout with a green call action and system light/dark theme.
+1. The user can request the Android default phone/dialler role from the app.
+2. When role holder, the app calls through `TelecomManager.placeCall` and displays its Telecom-backed in-call activity.
+3. When not default, the entered number is handed to the currently selected default dialler using `ACTION_DIAL`; Phone does not silently place calls.
+4. Incoming and ongoing calls are delivered to `PhoneInCallService` by Android Telecom. Answering, rejecting, disconnecting, holding, DTMF and audio route changes operate on framework `Call` objects.
 
 ## Architecture
 
-- domain/model: phone-number parsing and validation.
-- presentation/navigation: the three top-level tabs.
-- presentation/viewmodel: observable UI state and saved keypad state.
-- presentation/screens: Compose UI.
-- integration/gate: app-owned callback responsibilities isolated from a future production CPANEL adapter.
+- `domain/model`: telephone string validation.
+- `data`: Android Contacts and Call Log provider readers; local favorite references.
+- `telecom`: Telecom call store and the system-bound `InCallService`.
+- `presentation`: five-tab Compose screens and full-screen in-call activity.
+- `integration/gate`: provisional app callback responsibilities pending the production CPANEL API.
 
-## Data and storage
+## Data and permissions
 
-No app database is required in this increment. The only retained values are transient keypad input and selected tab, held with SavedStateHandle so Android can restore them when recreating the Activity after process death. No app-owned contacts, favourites, call records, credentials or durable user settings exist yet.
+Contacts and call history are queried on an IO dispatcher only after their respective runtime permissions are granted. Favorite references are stored in app-private SharedPreferences; raw address-book entries and call history are not copied into a local database. The app requests no broad write access to contacts or the call log.
 
-Room and DataStore should be introduced only when a concrete user-owned dataset or setting requires persistence.
+The app keeps no custom call database, voicemail store, caller-ID network, media assets, analytics, advertising, third-party tracking, or app-managed scheduled work. System Contacts, SMS and voicemail handlers are used for workflows best owned by those providers.
 
-## Not implemented
+## Platform and integration boundaries
 
-- Default dialler role and native InCallService.
-- Incoming-call UI, active-call controls, call waiting and conference calls.
-- Readable call history and call-detail screens.
-- Favourites and voicemail.
-- Contact search or local contact cache.
-- App-owned background tasks.
+Android Telecom owns call routing, call lifecycle, audio focus, emergency call routing and interactions with SIM and third-party calling services. The preloaded system dialler handles emergency calls even when Phone is selected as default.
 
-These features require explicit requirements, an Android Telecom design and a permission/privacy review before implementation.
+The native in-call service has to remain declared and bindable to satisfy Android's default-dialler role. The production CPANEL shared-library API has not yet been exposed by the CPANEL repository. Its OFF-mode behavior for OS-bound incoming-call callbacks therefore remains an integration blocker; no local duplicate NORMAL/OFF state or substitute receiver has been added. See `CPANEL_INTEGRATION.md` and `ANDROID_TELECOM.md`.
+
+## Not claimed as complete
+
+- Carrier-independent voicemail retrieval/playback is not possible; the screen depends on provider-exposed records and URIs.
+- In-app video-call rendering is not implemented.
+- Call log deletion, call recording, call screening, caller-ID networking and write access to address-book/call-log records are intentionally excluded.
+- Real-device validation is required for default-role grants, full-screen notification policy, restricted call-log permission, ringtone behavior, dual-call flows, Bluetooth routing and OEM Telecom variations.
