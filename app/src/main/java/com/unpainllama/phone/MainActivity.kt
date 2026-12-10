@@ -8,9 +8,12 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.ContactsContract
 import android.provider.Settings
 import android.telecom.TelecomManager
+import android.telephony.TelephonyManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,6 +23,8 @@ import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.unpainllama.phone.domain.model.DialNumber
+import com.unpainllama.phone.domain.model.UssdCode
 import com.unpainllama.phone.presentation.navigation.PhoneTab
 import com.unpainllama.phone.presentation.screens.InCallActivity
 import com.unpainllama.phone.presentation.screens.PhoneApp
@@ -35,6 +40,7 @@ class MainActivity : ComponentActivity() {
     private var canReadCallLog by mutableStateOf(false)
     private var refreshDataToken by mutableStateOf(0)
     private var pendingNumber: String? = null
+    private var pendingUssdCode: UssdCode? = null
 
     private val roleRequest = registerForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -53,9 +59,15 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         val number = pendingNumber
+        val ussd = pendingUssdCode
         pendingNumber = null
-        if (granted && number != null) placeTelecomCall(number)
-        else phoneViewModel.showError("Phone permission is required to place calls from this dialler.")
+        pendingUssdCode = null
+
+        when {
+            !granted -> phoneViewModel.showError("Phone permission is required to place calls and send USSD requests.")
+            ussd != null -> executeUssdRequest(ussd)
+            number != null -> placeTelecomCall(number)
+        }
     }
 
     private val notificationPermissionRequest = registerForActivityResult(
@@ -175,10 +187,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun dialNumber(number: String) {
-        if (number.isBlank()) return
+        val normalized = DialNumber.parse(number)?.value ?: return
+        val ussd = UssdCode.parse(normalized)
+
         if (!isDefaultDialer) {
             val defaultPackage = telecomManager().defaultDialerPackage
-            val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
+            val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", normalized, null))
             if (!defaultPackage.isNullOrBlank() && defaultPackage != packageName) intent.setPackage(defaultPackage)
             try {
                 startActivity(intent)
@@ -189,11 +203,81 @@ class MainActivity : ComponentActivity() {
         }
 
         if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
-            pendingNumber = number
+            pendingUssdCode = ussd
+            pendingNumber = if (ussd == null) normalized else null
             callPermissionRequest.launch(Manifest.permission.CALL_PHONE)
             return
         }
-        placeTelecomCall(number)
+
+        if (ussd != null) executeUssdRequest(ussd) else placeTelecomCall(normalized)
+    }
+
+    private fun executeUssdRequest(code: UssdCode) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O ||
+            !packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY_RADIO_ACCESS)
+        ) {
+            // Older releases and devices without a cellular radio let Telecom interpret
+            // the supplementary-service sequence instead of pretending it was a normal call.
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                runCatching {
+                    telecomManager().placeCall(Uri.fromParts("tel", code.value, null), Bundle())
+                    startActivity(Intent(this, InCallActivity::class.java))
+                }.onFailure {
+                    phoneViewModel.onUssdError(
+                        code.value,
+                        "This device cannot send USSD requests through its telephony service."
+                    )
+                }
+            } else {
+                phoneViewModel.onUssdError(
+                    code.value,
+                    "This device does not expose a cellular radio for USSD requests."
+                )
+            }
+            return
+        }
+
+        val telephonyManager = getSystemService(TelephonyManager::class.java)
+        phoneViewModel.onUssdStarted(code.value)
+        try {
+            // The unqualified TelephonyManager uses Android's current default subscription.
+            telephonyManager.sendUssdRequest(
+                code.value,
+                object : TelephonyManager.UssdResponseCallback() {
+                    override fun onReceiveUssdResponse(
+                        telephonyManager: TelephonyManager,
+                        request: String,
+                        response: CharSequence
+                    ) {
+                        phoneViewModel.onUssdResponse(request, response.toString())
+                    }
+
+                    override fun onReceiveUssdResponseFailed(
+                        telephonyManager: TelephonyManager,
+                        request: String,
+                        failureCode: Int
+                    ) {
+                        val message = when (failureCode) {
+                            TelephonyManager.USSD_ERROR_NOT_ALLOWED ->
+                                "Android or your carrier does not allow this USSD operation. Some call-forwarding commands are restricted."
+                            TelephonyManager.USSD_ERROR_SERVICE_UNAVAIL ->
+                                "The mobile-network USSD service is unavailable."
+                            TelephonyManager.USSD_RETURN_FAILURE ->
+                                "The mobile network could not complete this USSD request."
+                            else -> "The USSD request failed (code $failureCode)."
+                        }
+                        phoneViewModel.onUssdError(request, message)
+                    }
+                },
+                Handler(Looper.getMainLooper())
+            )
+        } catch (_: SecurityException) {
+            phoneViewModel.onUssdError(code.value, "Android denied permission to send this USSD request.")
+        } catch (_: UnsupportedOperationException) {
+            phoneViewModel.onUssdError(code.value, "USSD is not supported by this device.")
+        } catch (_: IllegalArgumentException) {
+            phoneViewModel.onUssdError(code.value, "The USSD command was rejected as invalid.")
+        }
     }
 
     private fun placeTelecomCall(number: String) {

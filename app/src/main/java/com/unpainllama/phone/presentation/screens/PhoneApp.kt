@@ -21,7 +21,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -75,6 +77,8 @@ fun PhoneApp(
     onOpenVoicemail: (String) -> Unit
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val ussdState by viewModel.ussdUiState.collectAsStateWithLifecycle()
+    val callLogPermissionGranted = isDefaultDialer && canReadCallLog
     val context = LocalContext.current
     var contacts by remember { mutableStateOf(emptyList<PhoneContact>()) }
     var recentCalls by remember { mutableStateOf(emptyList<PhoneCallLogEntry>()) }
@@ -90,8 +94,8 @@ fun PhoneApp(
         } else emptyList()
         favorites = withContext(Dispatchers.IO) { PhoneDataRepository.favoriteKeys(context) }
     }
-    LaunchedEffect(canReadCallLog, missedOnly, state.selectedTab, refreshDataToken) {
-        if (canReadCallLog &&
+    LaunchedEffect(callLogPermissionGranted, missedOnly, state.selectedTab, refreshDataToken) {
+        if (callLogPermissionGranted &&
             (state.selectedTab == PhoneTab.Recents || state.selectedTab == PhoneTab.Voicemail)
         ) {
             recentCalls = withContext(Dispatchers.IO) {
@@ -102,7 +106,7 @@ fun PhoneApp(
                     )
                 }.getOrDefault(emptyList())
             }
-        } else if (!canReadCallLog) {
+        } else if (!callLogPermissionGranted) {
             recentCalls = emptyList()
         }
     }
@@ -126,7 +130,7 @@ fun PhoneApp(
                 )
                 PhoneTab.Recents -> RecentsScreen(
                     calls = recentCalls,
-                    hasPermission = canReadCallLog,
+                    hasPermission = callLogPermissionGranted,
                     isDefaultDialer = isDefaultDialer,
                     missedOnly = missedOnly,
                     onFilterChange = { missedOnly = it },
@@ -154,7 +158,7 @@ fun PhoneApp(
                 )
                 PhoneTab.Voicemail -> VoicemailScreen(
                     calls = recentCalls.filter { it.type == CallLog.Calls.VOICEMAIL_TYPE },
-                    hasPermission = canReadCallLog,
+                    hasPermission = callLogPermissionGranted,
                     isDefaultDialer = isDefaultDialer,
                     onRequestAccess = onRequestDataAccess,
                     onRequestDefaultDialer = onRequestDefaultDialer,
@@ -171,6 +175,40 @@ fun PhoneApp(
             onDismiss = { selectedCall = null },
             onCall = { selectedCall = null; onDial(entry.number) },
             onMessage = { selectedCall = null; onSendMessage(entry.number) }
+        )
+    }
+
+    if (ussdState.code.isNotBlank()) {
+        AlertDialog(
+            onDismissRequest = viewModel::dismissUssd,
+            title = { Text("USSD") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(ussdState.code, fontWeight = FontWeight.Medium)
+                    when {
+                        ussdState.isLoading -> {
+                            CircularProgressIndicator()
+                            Text("Waiting for your mobile network…")
+                        }
+                        ussdState.error != null -> Text(
+                            ussdState.error,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                        else -> Text(
+                            ussdState.response?.takeIf { it.isNotBlank() }
+                                ?: "The network returned an empty response."
+                        )
+                    }
+                    Text(
+                        "USSD is sent using Android's default mobile subscription.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::dismissUssd) { Text("Done", color = PhoneGreen) }
+            }
         )
     }
 }
@@ -254,7 +292,7 @@ private fun FavoritesScreen(
         if (!hasPermission) PermissionMessage("Allow Contacts access to build your favorites.", onRequestAccess)
         else if (contacts.isEmpty()) EmptyState("No favorites yet", "Add people from Contacts using the star control.")
         else LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
-            items(contacts, key = { it.favoriteKey }) { contact ->
+            items(contacts, key = { it.rowKey }) { contact ->
                 ContactRow(contact, true, { onCall(contact.number) }, { onMessage(contact.number) }) { onToggleFavorite(contact) }
             }
         }
@@ -372,7 +410,7 @@ private fun ContactsScreen(
             )
             if (filtered.isEmpty()) EmptyState("No contacts found", "Try another name or number.")
             else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp)) {
-                items(filtered, key = { it.favoriteKey }) { contact ->
+                items(filtered, key = { it.rowKey }) { contact ->
                     ContactRow(
                         contact,
                         contact.favoriteKey in favorites,

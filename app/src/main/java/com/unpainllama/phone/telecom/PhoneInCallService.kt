@@ -4,12 +4,14 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
 import android.telecom.InCallService
 import com.unpainllama.phone.R
 import com.unpainllama.phone.presentation.screens.InCallActivity
@@ -20,7 +22,12 @@ class PhoneInCallService : InCallService() {
         super.onCreate()
         TelecomCallStore.attach(this)
         createIncomingChannel()
-        callAudioState?.let(TelecomCallStore::updateAudioState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { currentCallEndpoint }.getOrNull()?.let(TelecomCallStore::updateCurrentEndpoint)
+        } else {
+            @Suppress("DEPRECATION")
+            callAudioState?.let(TelecomCallStore::updateLegacyAudioState)
+        }
     }
 
     override fun onCallAdded(call: Call) {
@@ -35,9 +42,49 @@ class PhoneInCallService : InCallService() {
         super.onCallRemoved(call)
     }
 
+    @Suppress("DEPRECATION")
     override fun onCallAudioStateChanged(audioState: CallAudioState) {
         super.onCallAudioStateChanged(audioState)
-        TelecomCallStore.updateAudioState(audioState)
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            TelecomCallStore.updateLegacyAudioState(audioState)
+        }
+    }
+
+    override fun onCanAddCallChanged(canAddCall: Boolean) {
+        super.onCanAddCallChanged(canAddCall)
+        TelecomCallStore.updateCanAddCall(canAddCall)
+    }
+
+    override fun onSilenceRinger() {
+        super.onSilenceRinger()
+        TelecomCallStore.ringingCallIds().forEach(notificationManager()::cancel)
+    }
+
+    override fun onBringToForeground(showDialpad: Boolean) {
+        super.onBringToForeground(showDialpad)
+        val intent = Intent(this, InCallActivity::class.java)
+            .putExtra(InCallActivity.EXTRA_SHOW_DIALPAD, showDialpad)
+            .addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT
+            )
+        runCatching { startActivity(intent) }
+    }
+
+    override fun onCallEndpointChanged(callEndpoint: CallEndpoint) {
+        super.onCallEndpointChanged(callEndpoint)
+        TelecomCallStore.updateCurrentEndpoint(callEndpoint)
+    }
+
+    override fun onAvailableCallEndpointsChanged(availableEndpoints: MutableList<CallEndpoint>) {
+        super.onAvailableCallEndpointsChanged(availableEndpoints)
+        TelecomCallStore.updateAvailableEndpoints(availableEndpoints)
+    }
+
+    override fun onMuteStateChanged(isMuted: Boolean) {
+        super.onMuteStateChanged(isMuted)
+        TelecomCallStore.updateMuteState(isMuted)
     }
 
     override fun onDestroy() {
@@ -98,7 +145,7 @@ class PhoneInCallService : InCallService() {
             @Suppress("DEPRECATION")
             Notification.Builder(this).setPriority(Notification.PRIORITY_MAX)
         }
-        val notification = builder
+        builder
             .setSmallIcon(R.drawable.ic_phone_launcher)
             .setContentTitle(caller)
             .setContentText(getString(R.string.incoming_call))
@@ -107,21 +154,33 @@ class PhoneInCallService : InCallService() {
             .setOngoing(true)
             .setContentIntent(openPending)
             .setFullScreenIntent(openPending, true)
-            .addAction(
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val person = Person.Builder()
+                .setName(caller)
+                .setImportant(true)
+                .build()
+            builder.setStyle(
+                Notification.CallStyle.forIncomingCall(person, rejectPending, answerPending)
+            )
+        } else {
+            builder.addAction(
                 Notification.Action.Builder(
                     android.R.drawable.ic_menu_close_clear_cancel,
                     getString(R.string.decline),
                     rejectPending
                 ).build()
             )
-            .addAction(
+            builder.addAction(
                 Notification.Action.Builder(
                     android.R.drawable.sym_action_call,
                     getString(R.string.answer),
                     answerPending
                 ).build()
             )
-            .build()
+        }
+
+        val notification = builder.build()
 
         notificationManager().notify(id, notification)
     }

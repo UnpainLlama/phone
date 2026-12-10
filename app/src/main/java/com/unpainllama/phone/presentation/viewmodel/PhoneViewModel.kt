@@ -16,9 +16,35 @@ data class PhoneUiState(
         get() = DialNumber.parse(number) != null
 }
 
+data class UssdUiState(
+    val code: String = "",
+    val isLoading: Boolean = false,
+    val response: String? = null,
+    val error: String? = null
+)
+
 class PhoneViewModel(
     private val savedStateHandle: SavedStateHandle
 ) : ViewModel() {
+
+    private val _ussdUiState = MutableStateFlow(UssdUiState())
+    val ussdUiState = _ussdUiState.asStateFlow()
+
+    fun onUssdStarted(code: String) {
+        _ussdUiState.value = UssdUiState(code = code, isLoading = true)
+    }
+
+    fun onUssdResponse(code: String, response: String) {
+        _ussdUiState.value = UssdUiState(code = code, response = response)
+    }
+
+    fun onUssdError(code: String, error: String) {
+        _ussdUiState.value = UssdUiState(code = code, error = error)
+    }
+
+    fun dismissUssd() {
+        _ussdUiState.value = UssdUiState()
+    }
 
     private val _uiState = MutableStateFlow(
         PhoneUiState(
@@ -38,7 +64,9 @@ class PhoneViewModel(
         if (key.length != 1 || key !in ALLOWED_KEYPAD_CHARACTERS) return
         val current = _uiState.value
         if (current.number.length >= MAX_NUMBER_LENGTH) return
-        if (key == "+" && current.number.isNotEmpty()) return
+        if (key == "+" && current.number.isNotEmpty() &&
+            (current.number.last() != '*' || current.number.substringAfterLast('*').contains('+'))
+        ) return
         publish(current.copy(number = current.number + key, errorMessage = null))
     }
 

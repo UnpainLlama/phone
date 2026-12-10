@@ -11,10 +11,12 @@ data class PhoneContact(
     val lookupKey: String,
     val name: String,
     val number: String,
-    val photoUri: String?
+    val photoUri: String?,
+    val dataId: Long
 ) {
-    // Persist a provider lookup key, never a copied address-book record or raw number.
+    // Favorites are contact-level; UI row keys are phone-data-row-level.
     val favoriteKey: String get() = lookupKey.ifBlank { "contact:$id" }
+    val rowKey: String get() = "phone-row:$dataId"
 }
 
 data class PhoneCallLogEntry(
@@ -41,6 +43,7 @@ object PhoneDataRepository {
 
     fun loadContacts(context: Context): List<PhoneContact> {
         val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone._ID,
             ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
             ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY,
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
@@ -55,10 +58,11 @@ object PhoneDataRepository {
             null,
             "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} COLLATE LOCALIZED ASC"
         )?.use { cursor ->
-            val idColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+            val dataIdColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone._ID)
+            val idColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
             val lookupColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
-            val nameColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-            val numberColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            val nameColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberColumn = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
             val photoColumn = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.PHOTO_URI)
             while (cursor.moveToNext()) {
                 val name = cursor.getString(nameColumn).orEmpty()
@@ -69,7 +73,8 @@ object PhoneDataRepository {
                         lookupKey = if (lookupColumn >= 0) cursor.getString(lookupColumn).orEmpty() else "",
                         name = name,
                         number = number,
-                        photoUri = if (photoColumn >= 0) cursor.getString(photoColumn) else null
+                        photoUri = if (photoColumn >= 0) cursor.getString(photoColumn) else null,
+                        dataId = cursor.getLong(dataIdColumn)
                     )
                 }
             }

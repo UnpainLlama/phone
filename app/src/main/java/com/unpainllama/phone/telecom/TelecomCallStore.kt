@@ -1,8 +1,14 @@
 package com.unpainllama.phone.telecom
 
+import android.os.Build
+import android.os.OutcomeReceiver
 import android.telecom.Call
 import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
+import android.telecom.CallEndpointException
 import android.telecom.InCallService
+import java.util.IdentityHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -14,18 +20,24 @@ data class CallUiItem(
     val connectTimeMillis: Long,
     val canHold: Boolean,
     val isConference: Boolean,
-    val isVideoCall: Boolean
+    val isVideoCall: Boolean,
+    val canMergeWithOtherCall: Boolean
 )
 
 data class CallAudioUiState(
     val muted: Boolean = false,
-    val route: Int = CallAudioState.ROUTE_EARPIECE,
-    val supportedRouteMask: Int = CallAudioState.ROUTE_EARPIECE
+    val legacyRoute: Int = CallAudioState.ROUTE_EARPIECE,
+    val endpointType: Int? = null,
+    val endpointName: String? = null,
+    val canAddCall: Boolean = true
 )
 
 object TelecomCallStore {
     private val callsById = LinkedHashMap<Int, Call>()
+    private val idsByCall = IdentityHashMap<Call, Int>()
     private val callbacksById = LinkedHashMap<Int, Call.Callback>()
+    private val nextCallId = AtomicInteger(1)
+
     private val mutableCalls = MutableStateFlow<List<CallUiItem>>(emptyList())
     val calls = mutableCalls.asStateFlow()
 
@@ -35,40 +47,56 @@ object TelecomCallStore {
     @Volatile
     private var inCallService: InCallService? = null
 
+    private var availableEndpoints: List<CallEndpoint> = emptyList()
+
+    @Synchronized
     fun attach(service: InCallService) {
         inCallService = service
-        runCatching {
-            service.calls.forEach { call ->
-                if (callsById.values.none { it === call }) add(call)
-            }
+        service.calls.forEach(::add)
+        mutableAudio.value = mutableAudio.value.copy(canAddCall = service.canAddCall())
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            runCatching { service.currentCallEndpoint }.getOrNull()?.let(::updateCurrentEndpoint)
+        } else {
+            @Suppress("DEPRECATION")
+            service.callAudioState?.let(::updateLegacyAudioState)
         }
-        service.callAudioState?.let(::updateAudioState)
     }
 
+    @Synchronized
     fun detach(service: InCallService) {
         if (inCallService === service) inCallService = null
     }
 
     @Synchronized
     fun add(call: Call): Int {
-        val id = System.identityHashCode(call)
-        if (callsById[id] === call) return id
+        idsByCall[call]?.let { return it }
+
+        val id = nextCallId.getAndIncrement()
+        idsByCall[call] = id
         callsById[id] = call
+
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) = publish()
             override fun onDetailsChanged(call: Call, details: Call.Details) = publish()
-            override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: MutableList<Call>) = publish()
+            override fun onConferenceableCallsChanged(
+                call: Call,
+                conferenceableCalls: MutableList<Call>
+            ) = publish()
+            override fun onChildrenChanged(call: Call, children: MutableList<Call>) = publish()
+            override fun onParentChanged(call: Call, parent: Call?) = publish()
             override fun onCallDestroyed(call: Call) = remove(call)
         }
+
         callbacksById[id] = callback
-        call.registerCallback(callback)
+        runCatching { call.registerCallback(callback) }
         publish()
         return id
     }
 
     @Synchronized
     fun remove(call: Call) {
-        val id = System.identityHashCode(call)
+        val id = idsByCall.remove(call) ?: return
         callsById.remove(id)
         callbacksById.remove(id)?.let { callback ->
             runCatching { call.unregisterCallback(callback) }
@@ -76,32 +104,68 @@ object TelecomCallStore {
         publish()
     }
 
-    fun updateAudioState(state: CallAudioState?) {
+    @Synchronized
+    fun ringingCallIds(): List<Int> =
+        callsById.mapNotNull { (id, call) ->
+            id.takeIf { call.state == Call.STATE_RINGING }
+        }
+
+    @Synchronized
+    fun updateCanAddCall(canAddCall: Boolean) {
+        mutableAudio.value = mutableAudio.value.copy(canAddCall = canAddCall)
+    }
+
+    fun updateLegacyAudioState(state: CallAudioState?) {
         if (state == null) return
-        mutableAudio.value = CallAudioUiState(
+        mutableAudio.value = mutableAudio.value.copy(
             muted = state.isMuted,
-            route = state.route,
-            supportedRouteMask = state.supportedRouteMask
+            legacyRoute = state.route,
+            endpointType = null,
+            endpointName = null
+        )
+    }
+
+    fun updateMuteState(muted: Boolean) {
+        mutableAudio.value = mutableAudio.value.copy(muted = muted)
+    }
+
+    @Synchronized
+    fun updateAvailableEndpoints(endpoints: List<CallEndpoint>) {
+        availableEndpoints = endpoints.toList()
+    }
+
+    fun updateCurrentEndpoint(endpoint: CallEndpoint) {
+        mutableAudio.value = mutableAudio.value.copy(
+            endpointType = endpoint.endpointType,
+            endpointName = endpoint.endpointName.toString()
         )
     }
 
     @Synchronized
     private fun publish() {
-        mutableCalls.value = callsById.values.map { call ->
-            val details = call.details
-            val handle = details.handle?.schemeSpecificPart.orEmpty()
-            val display = details.callerDisplayName
+        val activeCall = callsById.values.firstOrNull { it.state == Call.STATE_ACTIVE }
+        val holdingCall = callsById.values.firstOrNull { it.state == Call.STATE_HOLDING }
+        val canMerge = activeCall != null &&
+            holdingCall != null &&
+            activeCall.conferenceableCalls.any { it === holdingCall }
+
+        mutableCalls.value = callsById.map { (id, call) ->
+            val details = runCatching { call.details }.getOrNull()
+            val handle = details?.handle?.schemeSpecificPart.orEmpty()
+            val callerName = details?.callerDisplayName?.toString()
                 ?.takeIf { it.isNotBlank() }
-                ?: handle.ifBlank { "Unknown caller" }
+
             CallUiItem(
-                id = System.identityHashCode(call),
+                id = id,
                 number = handle,
-                displayName = display,
+                displayName = callerName ?: handle.ifBlank { "Unknown caller" },
                 state = call.state,
-                connectTimeMillis = details.connectTimeMillis,
-                canHold = details.callCapabilities and Call.Details.CAPABILITY_HOLD != 0,
-                isConference = call.children.isNotEmpty(),
-                isVideoCall = details.videoState != 0
+                connectTimeMillis = details?.connectTimeMillis ?: 0L,
+                canHold = details?.callCapabilities
+                    ?.and(Call.Details.CAPABILITY_HOLD) != 0,
+                isConference = runCatching { call.children.isNotEmpty() }.getOrDefault(false),
+                isVideoCall = (details?.videoState ?: 0) != 0,
+                canMergeWithOtherCall = canMerge
             )
         }
     }
@@ -109,61 +173,104 @@ object TelecomCallStore {
     private fun find(id: Int): Call? = synchronized(this) { callsById[id] }
 
     fun answer(id: Int) {
-        find(id)?.let { call -> call.answer(call.details.videoState) }
+        find(id)?.takeIf { it.state == Call.STATE_RINGING }
+            ?.let { call -> runCatching { call.answer(call.details?.videoState ?: 0) } }
     }
 
     fun reject(id: Int) {
-        find(id)?.reject(false, null)
+        find(id)?.takeIf { it.state == Call.STATE_RINGING }
+            ?.let { call -> runCatching { call.reject(false, null) } }
     }
 
     fun disconnect(id: Int) {
-        find(id)?.disconnect()
+        find(id)?.takeIf {
+            it.state != Call.STATE_DISCONNECTED && it.state != Call.STATE_DISCONNECTING
+        }?.let { call -> runCatching { call.disconnect() } }
     }
 
     fun toggleHold(id: Int) {
         find(id)?.let { call ->
-            if (call.state == Call.STATE_HOLDING) call.unhold() else call.hold()
+            if (!callHasHoldCapability(call)) return
+            runCatching {
+                if (call.state == Call.STATE_HOLDING) call.unhold()
+                else if (call.state == Call.STATE_ACTIVE) call.hold()
+            }
         }
     }
 
     fun selectCall(id: Int) {
         find(id)?.let { call ->
             when (call.state) {
-                Call.STATE_RINGING -> call.answer(call.details.videoState)
-                Call.STATE_HOLDING -> call.unhold()
+                Call.STATE_RINGING -> answer(id)
+                Call.STATE_HOLDING -> runCatching { call.unhold() }
             }
         }
     }
 
     fun playDtmf(id: Int, digit: Char, pressed: Boolean) {
-        find(id)?.let { call ->
-            if (pressed) call.playDtmfTone(digit) else call.stopDtmfTone()
+        if (digit !in "0123456789*#") return
+        find(id)?.takeIf { it.state == Call.STATE_ACTIVE }?.let { call ->
+            runCatching {
+                if (pressed) call.playDtmfTone(digit) else call.stopDtmfTone()
+            }
         }
     }
 
+    @Synchronized
     fun mergeCalls() {
-        val current = synchronized(this) { callsById.values.toList() }
-        val first = current.firstOrNull { it.state == Call.STATE_ACTIVE }
-        val second = current.firstOrNull { it !== first && it.state == Call.STATE_HOLDING }
-        if (first != null && second != null) runCatching { first.conference(second) }
+        val active = callsById.values.firstOrNull { it.state == Call.STATE_ACTIVE } ?: return
+        val held = callsById.values.firstOrNull { it.state == Call.STATE_HOLDING } ?: return
+        if (active.conferenceableCalls.any { it === held }) {
+            runCatching { active.conference(held) }
+        }
     }
 
     fun setMuted(muted: Boolean) {
-        inCallService?.setMuted(muted)
+        inCallService?.let { service -> runCatching { service.setMuted(muted) } }
     }
 
     fun cycleAudioRoute() {
         val service = inCallService ?: return
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val endpoints = synchronized(this) { availableEndpoints.toList() }
+            if (endpoints.size < 2) return
+
+            val currentType = mutableAudio.value.endpointType
+            val currentIndex = endpoints.indexOfFirst { it.endpointType == currentType }
+            val next = endpoints[(currentIndex + 1).mod(endpoints.size)]
+
+            runCatching {
+                service.requestCallEndpointChange(
+                    next,
+                    service.mainExecutor,
+                    object : OutcomeReceiver<Void?, CallEndpointException> {
+                        override fun onResult(result: Void?) = Unit
+                        override fun onError(error: CallEndpointException) = Unit
+                    }
+                )
+            }
+            return
+        }
+
+        @Suppress("DEPRECATION")
         val state = service.callAudioState ?: return
-        val candidates = listOf(
+        val routes = listOf(
             CallAudioState.ROUTE_BLUETOOTH,
             CallAudioState.ROUTE_WIRED_HEADSET,
             CallAudioState.ROUTE_SPEAKER,
             CallAudioState.ROUTE_EARPIECE
         ).filter { route -> state.supportedRouteMask and route != 0 }
-        if (candidates.isEmpty()) return
-        val currentIndex = candidates.indexOf(state.route)
-        val next = candidates[(currentIndex + 1).mod(candidates.size)]
-        service.setAudioRoute(next)
+
+        if (routes.size < 2) return
+        val currentIndex = routes.indexOf(state.route)
+        val nextRoute = routes[(currentIndex + 1).mod(routes.size)]
+        @Suppress("DEPRECATION")
+        runCatching { service.setAudioRoute(nextRoute) }
+    }
+
+    private fun callHasHoldCapability(call: Call): Boolean {
+        val details = runCatching { call.details }.getOrNull() ?: return false
+        return details.callCapabilities and Call.Details.CAPABILITY_HOLD != 0
     }
 }
