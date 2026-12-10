@@ -51,6 +51,8 @@ import com.unpainllama.phone.telecom.CallUiItem
 import com.unpainllama.phone.telecom.TelecomCallStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class InCallActivity : ComponentActivity() {
     private var selectedCallId by mutableIntStateOf(-1)
@@ -417,6 +419,7 @@ private fun SmallCallControl(
 @Composable
 private fun InCallDialPad(onDigit: (Char, Boolean) -> Unit) {
     val scope = rememberCoroutineScope()
+    val dtmfMutex = remember { Mutex() }
     val rows = listOf("123", "456", "789", "*0#")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { row ->
@@ -425,9 +428,14 @@ private fun InCallDialPad(onDigit: (Char, Boolean) -> Unit) {
                     Button(
                         onClick = {
                             scope.launch {
-                                onDigit(digit, true)
-                                delay(120)
-                                onDigit(digit, false)
+                                dtmfMutex.withLock {
+                                    onDigit(digit, true)
+                                    try {
+                                        delay(120)
+                                    } finally {
+                                        onDigit(digit, false)
+                                    }
+                                }
                             }
                         },
                         modifier = Modifier.size(54.dp),

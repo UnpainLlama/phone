@@ -129,7 +129,7 @@ object TelecomCallStore {
     }
 
     fun selectPhoneAccount(callId: Int, accountKey: String) {
-        val call = find(callId)?.takeIf { it.state == Call.STATE_SELECT_PHONE_ACCOUNT } ?: return
+        val call = find(callId)?.takeIf { stateOf(it) == Call.STATE_SELECT_PHONE_ACCOUNT } ?: return
         val service = inCallService ?: return
         runCatching {
             val manager = service.getSystemService(android.telecom.TelecomManager::class.java)
@@ -143,7 +143,7 @@ object TelecomCallStore {
     @Synchronized
     fun ringingCallIds(): List<Int> =
         callsById.mapNotNull { (id, call) ->
-            id.takeIf { call.state == Call.STATE_RINGING }
+            id.takeIf { stateOf(call) == Call.STATE_RINGING }
         }
 
     @Synchronized
@@ -183,7 +183,7 @@ object TelecomCallStore {
         val holdingCall = callsById.values.firstOrNull { stateOf(it) == Call.STATE_HOLDING }
         val canMerge = activeCall != null &&
             holdingCall != null &&
-            activeCall.conferenceableCalls.any { it === holdingCall }
+            runCatching { activeCall.conferenceableCalls.any { it === holdingCall } }.getOrDefault(false)
 
         mutableCalls.value = callsById.map { (id, call) ->
             val details = runCatching { call.details }.getOrNull()
