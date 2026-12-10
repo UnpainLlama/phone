@@ -5,26 +5,37 @@
 | Dependency | Purpose |
 |---|---|
 | Jetpack Compose BOM | Keeps Compose artifacts on one compatible release set. |
-| Activity Compose | Hosts Compose in the launcher Activity and provides Activity Result APIs. |
-| Compose UI, Foundation and Material 3 | Layout, touch handling and the app interface. |
+| Activity Compose | Hosts Compose Activities and Activity Result APIs. |
+| Compose UI, Foundation and Material 3 | Layout, touch handling, and the minimal dialler interface. |
 | Lifecycle ViewModel Compose and Runtime Compose | ViewModel access and lifecycle-aware StateFlow collection. |
-| Kotlin Coroutines Core | StateFlow for observable presentation state. |
+| Kotlin Coroutines Core | StateFlow and IO-dispatched Contacts/Call Log provider queries. |
 
-Navigation Compose is omitted because three top-level tabs only require local selection state. Room, DataStore, Retrofit, OkHttp, Coil, WorkManager, analytics, crash-reporting SDKs and cloud services are omitted because this release does not need them.
+Navigation Compose, Room, DataStore, Retrofit, OkHttp, Coil, WorkManager, icon packs, media libraries, analytics, crash-reporting SDKs and cloud services are omitted. Favorites use the Android framework's app-private SharedPreferences. Contacts, call logs, telephony call control, notifications and voicemail URI hand-off use platform APIs.
 
 ## Test dependencies
 
 - JUnit 4 for domain and ViewModel unit tests.
 - AndroidX Test runner and JUnit extension for instrumentation.
-- Compose UI test for the keypad-to-dialler workflow.
+- Compose UI test for keypad interactions.
 
 ## Android permissions
 
-The app manifest declares **no permissions**.
+The manifest requests only:
 
-- Contact selection uses the system phone-contact picker through ACTION_PICK and reads only the URI returned by the user's selection.
-- Dialling uses ACTION_DIAL, which opens the system dialler for user confirmation.
+| Permission | Reason |
+|---|---|
+| `CALL_PHONE` | Required by `TelecomManager.placeCall` for outgoing calls. |
+| `READ_CONTACTS` | Search and display the device phone contacts, and allow Telecom caller-name lookup. |
+| `READ_CALL_LOG` | Read recents and provider-exposed voicemail log entries. Android treats this as a restricted permission subject to role/installer policy. |
+| `POST_NOTIFICATIONS` | Display incoming call notifications on Android 13 and later. |
+| `USE_FULL_SCREEN_INTENT` | Request full-screen incoming call presentation where the platform allows it. |
 
-The app does not request READ_CONTACTS, READ_CALL_LOG, CALL_PHONE, INTERNET, microphone, camera, location, notification or foreground-service permissions.
+Contacts, call log and notification permissions are requested at runtime where applicable. The app does not request write access to contacts or call logs. It also does not request internet, microphone, camera, location, storage, phone-state, outgoing-call broadcast, foreground-service, or voicemail read/write permissions.
 
-Only the launcher Activity is declared as an exported app component. No app service, broadcast receiver, content provider, widget or deep-link entry point is added.
+## Components
+
+- Exported launcher/`ACTION_DIAL` Activity to satisfy the dialler intent contract.
+- Exported `InCallService` protected by the system-only `BIND_INCALL_SERVICE` permission. Android Telecom binds it for call-state delivery.
+- Non-exported full-screen in-call Activity opened by the app's incoming-call notification or outgoing call hand-off.
+
+No custom ContentProvider, BroadcastReceiver, widget, deep link, app-owned call database or background scheduler is added. Incoming-call notifications and telecom lifecycle callbacks are driven by Android Telecom.
