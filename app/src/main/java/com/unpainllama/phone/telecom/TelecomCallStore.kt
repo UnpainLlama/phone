@@ -179,8 +179,8 @@ object TelecomCallStore {
 
     @Synchronized
     private fun publish() {
-        val activeCall = callsById.values.firstOrNull { it.state == Call.STATE_ACTIVE }
-        val holdingCall = callsById.values.firstOrNull { it.state == Call.STATE_HOLDING }
+        val activeCall = callsById.values.firstOrNull { stateOf(it) == Call.STATE_ACTIVE }
+        val holdingCall = callsById.values.firstOrNull { stateOf(it) == Call.STATE_HOLDING }
         val canMerge = activeCall != null &&
             holdingCall != null &&
             activeCall.conferenceableCalls.any { it === holdingCall }
@@ -195,7 +195,7 @@ object TelecomCallStore {
                 id = id,
                 number = handle,
                 displayName = callerName ?: handle.ifBlank { "Unknown caller" },
-                state = call.state,
+                state = details?.state ?: call.state,
                 connectTimeMillis = details?.connectTimeMillis ?: 0L,
                 canHold = details != null &&
                     details.callCapabilities and Call.Details.CAPABILITY_HOLD != 0,
@@ -209,18 +209,18 @@ object TelecomCallStore {
     private fun find(id: Int): Call? = synchronized(this) { callsById[id] }
 
     fun answer(id: Int) {
-        find(id)?.takeIf { it.state == Call.STATE_RINGING }
+        find(id)?.takeIf { stateOf(it) == Call.STATE_RINGING }
             ?.let { call -> runCatching { call.answer(call.details?.videoState ?: 0) } }
     }
 
     fun reject(id: Int) {
-        find(id)?.takeIf { it.state == Call.STATE_RINGING }
+        find(id)?.takeIf { stateOf(it) == Call.STATE_RINGING }
             ?.let { call -> runCatching { call.reject(false, null) } }
     }
 
     fun disconnect(id: Int) {
         find(id)?.takeIf {
-            it.state != Call.STATE_DISCONNECTED && it.state != Call.STATE_DISCONNECTING
+            stateOf(it) != Call.STATE_DISCONNECTED && stateOf(it) != Call.STATE_DISCONNECTING
         }?.let { call -> runCatching { call.disconnect() } }
     }
 
@@ -228,15 +228,15 @@ object TelecomCallStore {
         find(id)?.let { call ->
             if (!callHasHoldCapability(call)) return
             runCatching {
-                if (call.state == Call.STATE_HOLDING) call.unhold()
-                else if (call.state == Call.STATE_ACTIVE) call.hold()
+                if (stateOf(call) == Call.STATE_HOLDING) call.unhold()
+                else if (stateOf(call) == Call.STATE_ACTIVE) call.hold()
             }
         }
     }
 
     fun selectCall(id: Int) {
         find(id)?.let { call ->
-            when (call.state) {
+            when (stateOf(call)) {
                 Call.STATE_RINGING -> answer(id)
                 Call.STATE_HOLDING -> runCatching { call.unhold() }
             }
@@ -245,7 +245,7 @@ object TelecomCallStore {
 
     fun playDtmf(id: Int, digit: Char, pressed: Boolean) {
         if (digit !in "0123456789*#") return
-        find(id)?.takeIf { it.state == Call.STATE_ACTIVE }?.let { call ->
+        find(id)?.takeIf { stateOf(it) == Call.STATE_ACTIVE }?.let { call ->
             runCatching {
                 if (pressed) call.playDtmfTone(digit) else call.stopDtmfTone()
             }
@@ -254,8 +254,8 @@ object TelecomCallStore {
 
     @Synchronized
     fun mergeCalls() {
-        val active = callsById.values.firstOrNull { it.state == Call.STATE_ACTIVE } ?: return
-        val held = callsById.values.firstOrNull { it.state == Call.STATE_HOLDING } ?: return
+        val active = callsById.values.firstOrNull { stateOf(it) == Call.STATE_ACTIVE } ?: return
+        val held = callsById.values.firstOrNull { stateOf(it) == Call.STATE_HOLDING } ?: return
         if (active.conferenceableCalls.any { it === held }) {
             runCatching { active.conference(held) }
         }
@@ -304,6 +304,9 @@ object TelecomCallStore {
         @Suppress("DEPRECATION")
         runCatching { service.setAudioRoute(nextRoute) }
     }
+
+    private fun stateOf(call: Call): Int =
+        runCatching { call.details?.state ?: call.state }.getOrDefault(Call.STATE_DISCONNECTED)
 
     private fun callHasHoldCapability(call: Call): Boolean {
         val details = runCatching { call.details }.getOrNull() ?: return false

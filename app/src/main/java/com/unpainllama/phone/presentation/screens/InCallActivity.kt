@@ -275,75 +275,101 @@ private fun InCallScreen(
 
         Spacer(Modifier.weight(1f))
 
-        if (call?.state == Call.STATE_SELECT_PHONE_ACCOUNT) {
-            Text("Choose a SIM or calling account to place this call.", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (phoneAccounts.isEmpty()) {
-                Text("No call-capable accounts are currently available.", color = MaterialTheme.colorScheme.error)
-            } else {
+        when (call?.state) {
+            null -> Text("Waiting for Android Telecom…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            Call.STATE_SELECT_PHONE_ACCOUNT -> {
+                Text("Choose a SIM or calling account to place this call.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 androidx.compose.material3.AlertDialog(
                     onDismissRequest = {},
                     title = { Text("Choose calling account") },
                     text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            phoneAccounts.forEach { account ->
-                                TextButton(onClick = { onSelectPhoneAccount(account.id) }) {
-                                    Column(horizontalAlignment = Alignment.Start) {
-                                        Text(account.label)
-                                        account.description?.let {
-                                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (phoneAccounts.isEmpty()) {
+                            Text("No call-capable accounts are currently available.")
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                phoneAccounts.forEach { account ->
+                                    TextButton(onClick = { onSelectPhoneAccount(account.id) }) {
+                                        Column(horizontalAlignment = Alignment.Start) {
+                                            Text(account.label)
+                                            account.description?.let {
+                                                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     },
-                    confirmButton = {}
+                    confirmButton = {
+                        TextButton(onClick = onEnd) {
+                            Text("Cancel call", color = Color(0xFFE5484D))
+                        }
+                    }
                 )
             }
-        } else if (call == null) {
-            Text("Waiting for Android Telecom…", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        } else if (isRinging) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CallActionButton("Decline", "×", Color(0xFFE5484D), onDecline)
-                CallActionButton("Answer", "☎", PhoneGreen, onAnswer)
-            }
-        } else if (call.state != Call.STATE_DISCONNECTED) {
-            if (showKeypad) {
-                InCallDialPad(onDigit = onDigit)
-                Spacer(Modifier.height(12.dp))
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        SmallCallControl("Mute", audioMuted, onMute)
-                        SmallCallControl("Keypad", false, { showKeypad = true })
-                        SmallCallControl(audioRouteLabel(legacyAudioRoute, endpointType), audioIsSpeaker, onAudio)
-                    }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        SmallCallControl("Add call", false, onAddCall, enabled = canAddCall)
-                        SmallCallControl(
-                            if (call.state == Call.STATE_HOLDING) "Resume" else "Hold",
-                            call.state == Call.STATE_HOLDING,
-                            onHold,
-                            enabled = call.canHold
-                        )
-                        SmallCallControl("Contacts", false, onOpenContacts)
-                    }
-                    if (call.canMergeWithOtherCall) {
-                        TextButton(onClick = onMerge) { Text("Merge calls", color = PhoneGreen) }
-                    }
+
+            Call.STATE_RINGING -> {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CallActionButton("Decline", "×", Color(0xFFE5484D), onDecline)
+                    CallActionButton("Answer", "☎", PhoneGreen, onAnswer)
                 }
-                Spacer(Modifier.height(24.dp))
             }
 
-            if (showKeypad) {
-                TextButton(onClick = { showKeypad = false }) { Text("Hide keypad") }
-                Spacer(Modifier.height(8.dp))
+            Call.STATE_ACTIVE, Call.STATE_HOLDING -> {
+                if (showKeypad) {
+                    InCallDialPad(onDigit = onDigit)
+                    Spacer(Modifier.height(12.dp))
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            SmallCallControl("Mute", audioMuted, onMute)
+                            SmallCallControl("Keypad", false, { showKeypad = true })
+                            SmallCallControl(audioRouteLabel(legacyAudioRoute, endpointType), audioIsSpeaker, onAudio)
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                            SmallCallControl("Add call", false, onAddCall, enabled = canAddCall)
+                            SmallCallControl(
+                                if (call.state == Call.STATE_HOLDING) "Resume" else "Hold",
+                                call.state == Call.STATE_HOLDING,
+                                onHold,
+                                enabled = call.canHold
+                            )
+                            SmallCallControl("Contacts", false, onOpenContacts)
+                        }
+                        if (call.canMergeWithOtherCall) {
+                            TextButton(onClick = onMerge) { Text("Merge calls", color = PhoneGreen) }
+                        }
+                    }
+                    Spacer(Modifier.height(24.dp))
+                }
+
+                if (showKeypad) {
+                    TextButton(onClick = { showKeypad = false }) { Text("Hide keypad") }
+                    Spacer(Modifier.height(8.dp))
+                }
+                CallActionButton("End call", "×", Color(0xFFE5484D), onEnd)
             }
-            CallActionButton("End call", "×", Color(0xFFE5484D), onEnd)
+
+            Call.STATE_NEW, Call.STATE_CONNECTING, Call.STATE_DIALING, Call.STATE_PULLING_CALL -> {
+                Text(stateText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(16.dp))
+                CallActionButton("Cancel call", "×", Color(0xFFE5484D), onEnd)
+            }
+
+            Call.STATE_AUDIO_PROCESSING, Call.STATE_SIMULATED_RINGING -> {
+                Text(stateText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(16.dp))
+                CallActionButton("End call", "×", Color(0xFFE5484D), onEnd)
+            }
+
+            Call.STATE_DISCONNECTING -> Text(stateText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Call.STATE_DISCONNECTED -> Text(stateText, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            else -> Text("Call status unavailable", color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(24.dp))
     }

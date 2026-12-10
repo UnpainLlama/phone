@@ -15,8 +15,11 @@ import android.telecom.CallEndpoint
 import android.telecom.InCallService
 import com.unpainllama.phone.R
 import com.unpainllama.phone.presentation.screens.InCallActivity
+import java.util.IdentityHashMap
 
 class PhoneInCallService : InCallService() {
+    private val callNotificationIds = IdentityHashMap<Call, Int>()
+    private val notificationCallbacks = IdentityHashMap<Call, Call.Callback>()
 
     override fun onCreate() {
         super.onCreate()
@@ -33,11 +36,32 @@ class PhoneInCallService : InCallService() {
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
         val id = TelecomCallStore.add(call)
-        if (call.state == Call.STATE_RINGING) postIncomingCall(call, id)
+        callNotificationIds[call] = id
+
+        val callback = object : Call.Callback() {
+            override fun onStateChanged(call: Call, state: Int) {
+                val latestState = runCatching { call.details?.state ?: state }.getOrDefault(state)
+                if (latestState == Call.STATE_RINGING) {
+                    postIncomingCall(call, id)
+                } else {
+                    notificationManager().cancel(id)
+                }
+            }
+        }
+        notificationCallbacks[call] = callback
+        runCatching { call.registerCallback(callback) }
+
+        if ((runCatching { call.details?.state ?: call.state }.getOrDefault(call.state)) == Call.STATE_RINGING) {
+            postIncomingCall(call, id)
+        }
     }
 
     override fun onCallRemoved(call: Call) {
-        TelecomCallStore.idFor(call)?.let(notificationManager()::cancel)
+        val notificationId = callNotificationIds.remove(call) ?: TelecomCallStore.idFor(call)
+        notificationId?.let(notificationManager()::cancel)
+        notificationCallbacks.remove(call)?.let { callback ->
+            runCatching { call.unregisterCallback(callback) }
+        }
         TelecomCallStore.remove(call)
         super.onCallRemoved(call)
     }
