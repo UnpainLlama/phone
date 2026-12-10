@@ -45,7 +45,7 @@ class PhoneViewModel(
     fun replaceNumber(raw: String) {
         val parsed = DialNumber.parse(raw)
         if (parsed == null) {
-            publish(_uiState.value.copy(number = "", selectedTab = PhoneTab.Keypad, errorMessage = INVALID_NUMBER_MESSAGE))
+            publish(_uiState.value.copy(errorMessage = INVALID_NUMBER_MESSAGE))
         } else {
             publish(_uiState.value.copy(number = parsed.value, selectedTab = PhoneTab.Keypad, errorMessage = null))
         }
