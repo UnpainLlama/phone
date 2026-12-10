@@ -60,8 +60,8 @@ class MainActivity : ComponentActivity() {
 
     private val notificationPermissionRequest = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) {
-        // Full-screen-call access is separate from notification permission on Android 14+.
+    ) { granted ->
+        if (granted) requestFullScreenIntentAccessIfNeeded()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -93,10 +93,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshRoleAndPermissions()
         refreshDataToken += 1
-        if (isDefaultDialer) {
-            requestNotificationsIfNeeded()
-            requestFullScreenIntentAccessIfNeeded()
-        }
+        if (isDefaultDialer) requestIncomingCallPermissions()
     }
 
     override fun onNewIntent(intent: Intent) {
