@@ -1,0 +1,68 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - feature/**
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Unit tests and debug APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install pinned Android SDK packages
+        run: sdkmanager --install "platforms;android-37.2" "build-tools;37.0.0"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+
+      - name: Run unit tests and build debug APK
+        run: |
+          sh ./gradlew --no-daemon --stacktrace \
+            :app:testDebugUnitTest \
+            :app:compileDebugAndroidTestKotlin \
+            :app:assembleDebug
+
+      - name: Package Android Studio source project
+        run: |
+          zip -r phone-source-project.zip . \
+            -x ".git/*" ".gradle/*" "*/build/*" "local.properties" \
+               "gradle/wrapper/gradle-wrapper.jar"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: phone-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Android Studio source project
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: phone-source-project
+          path: phone-source-project.zip
+          if-no-files-found: error
+          retention-days: 14
