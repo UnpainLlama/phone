@@ -42,6 +42,7 @@ jobs:
         run: |
           sh ./gradlew --no-daemon --stacktrace \
             :app:testDebugUnitTest \
+            :app:compileDebugAndroidTestKotlin \
             :app:assembleDebug
 
       - name: Package Android Studio source project

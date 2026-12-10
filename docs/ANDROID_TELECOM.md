@@ -27,7 +27,7 @@ The manifest declares:
 - `READ_CONTACTS`: user-granted access for Contacts and contact-name resolution.
 - `READ_CALL_LOG`: restricted permission needed for recent-call history. Role eligibility and installer/platform policy determine whether it can be granted.
 - `POST_NOTIFICATIONS`: user-granted on Android 13 and later for incoming-call alerts.
-- `USE_FULL_SCREEN_INTENT`: requests full-screen incoming-call UI eligibility on supported Android versions. Platform policy and user/system settings may limit it.
+- `USE_FULL_SCREEN_INTENT`: requests full-screen incoming-call UI eligibility on supported Android versions. On Android 14 and later, Phone checks `NotificationManager.canUseFullScreenIntent()` and opens the system's app-specific full-screen-intent settings once when access is unavailable. Platform policy and user/system settings may still limit it.
 
 No `WRITE_CONTACTS`, `WRITE_CALL_LOG`, `READ_PHONE_STATE`, `PROCESS_OUTGOING_CALLS`, `MANAGE_OWN_CALLS`, internet, microphone, camera, location, or storage permission is requested. Contact creation/editing, messaging, and voicemail playback are handed to system/provider apps rather than duplicated locally.
 

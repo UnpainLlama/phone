@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.ContactsContract
+import android.provider.Settings
 import android.telecom.TelecomManager
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -39,7 +40,10 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) {
         refreshRoleAndPermissions()
-        if (isDefaultDialer) requestNotificationsIfNeeded()
+        if (isDefaultDialer) {
+            requestNotificationsIfNeeded()
+            requestFullScreenIntentAccessIfNeeded()
+        }
     }
 
     private val dataPermissionsRequest = registerForActivityResult(
@@ -59,7 +63,9 @@ class MainActivity : ComponentActivity() {
 
     private val notificationPermissionRequest = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* A user can change this permission later in Android settings. */ }
+    ) {
+        // Full-screen-call access is separate from notification permission on Android 14+.
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -90,7 +96,10 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         refreshRoleAndPermissions()
         refreshDataToken += 1
-        if (isDefaultDialer) requestNotificationsIfNeeded()
+        if (isDefaultDialer) {
+            requestNotificationsIfNeeded()
+            requestFullScreenIntentAccessIfNeeded()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -152,6 +161,20 @@ class MainActivity : ComponentActivity() {
         if (prefs.getBoolean("notification_prompt_shown", false)) return
         prefs.edit().putBoolean("notification_prompt_shown", true).apply()
         notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    private fun requestFullScreenIntentAccessIfNeeded() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) return
+        val notificationManager = getSystemService(android.app.NotificationManager::class.java)
+        if (notificationManager.canUseFullScreenIntent()) return
+
+        val prefs = getSharedPreferences("phone_permission_prompts", MODE_PRIVATE)
+        if (prefs.getBoolean("full_screen_prompt_shown", false)) return
+        prefs.edit().putBoolean("full_screen_prompt_shown", true).apply()
+
+        val settingsIntent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
+            .setData(Uri.parse("package:$packageName"))
+        runCatching { startActivity(settingsIntent) }
     }
 
     private fun dialNumber(number: String) {
