@@ -120,7 +120,8 @@ fun PhoneApp(
             if (!isDefaultDialer) RoleBanner(onClick = onRequestDefaultDialer)
             when (state.selectedTab) {
                 PhoneTab.Favorites -> FavoritesScreen(
-                    contacts = contacts.filter { it.favoriteKey in favorites },
+                    contacts = contacts.filter { it.favoriteKey in favorites }
+                        .distinctBy { it.favoriteKey },
                     hasPermission = canReadContacts,
                     onRequestAccess = onRequestDataAccess,
                     onCall = onDial,
