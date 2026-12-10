@@ -1,6 +1,7 @@
 package com.unpainllama.phone.data
 
 import android.content.Context
+import android.os.Build
 import android.provider.CallLog
 import android.provider.ContactsContract
 import android.text.format.DateUtils
@@ -86,7 +87,12 @@ object PhoneDataRepository {
             CallLog.Calls.DURATION,
             CallLog.Calls.VOICEMAIL_URI
         )
-        val uri = CallLog.Calls.CONTENT_URI.buildUpon()
+        val callsUri = if (Build.VERSION.SDK_INT >= 37) {
+            CallLog.Calls.CONTENT_URI_WITH_VOIP_CALLS
+        } else {
+            CallLog.Calls.CONTENT_URI
+        }
+        val uri = callsUri.buildUpon()
             .appendQueryParameter("limit", "200")
             .build()
         val selection = if (missedOnly) "${CallLog.Calls.TYPE}=?" else null
