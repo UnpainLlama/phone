@@ -43,3 +43,25 @@ jobs:
           sh ./gradlew --no-daemon --stacktrace \
             :app:testDebugUnitTest \
             :app:assembleDebug
+
+      - name: Package Android Studio source project
+        run: |
+          zip -r phone-source-project.zip . \
+            -x ".git/*" ".gradle/*" "*/build/*" "local.properties" \
+               "gradle/wrapper/gradle-wrapper.jar"
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: phone-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload Android Studio source project
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: phone-source-project
+          path: phone-source-project.zip
+          if-no-files-found: error
+          retention-days: 14
