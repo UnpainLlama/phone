@@ -119,7 +119,10 @@ class InCallActivity : ComponentActivity() {
         val callId = intent?.getIntExtra(EXTRA_CALL_ID, -1) ?: -1
         when (intent?.action) {
             ACTION_ANSWER -> TelecomCallStore.answer(callId)
-            ACTION_REJECT -> TelecomCallStore.reject(callId)
+            ACTION_REJECT -> {
+                TelecomCallStore.reject(callId)
+                finish()
+            }
         }
     }
 
