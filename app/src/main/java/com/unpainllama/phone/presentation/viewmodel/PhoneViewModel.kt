@@ -8,7 +8,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 data class PhoneUiState(
-    val selectedTab: PhoneTab = PhoneTab.Keypad,
+    val selectedTab: PhoneTab = PhoneTab.Recents,
     val number: String = "",
     val errorMessage: String? = null
 ) {
@@ -24,11 +24,10 @@ class PhoneViewModel(
         PhoneUiState(
             selectedTab = savedStateHandle.get<String>(KEY_TAB)
                 ?.let { savedTab -> PhoneTab.entries.firstOrNull { it.name == savedTab } }
-                ?: PhoneTab.Keypad,
+                ?: PhoneTab.Recents,
             number = savedStateHandle.get<String>(KEY_NUMBER).orEmpty()
         )
     )
-
     val uiState = _uiState.asStateFlow()
 
     fun selectTab(tab: PhoneTab) {
@@ -37,18 +36,24 @@ class PhoneViewModel(
 
     fun appendKey(key: String) {
         if (key.length != 1 || key !in ALLOWED_KEYPAD_CHARACTERS) return
-
         val current = _uiState.value
         if (current.number.length >= MAX_NUMBER_LENGTH) return
         if (key == "+" && current.number.isNotEmpty()) return
-
         publish(current.copy(number = current.number + key, errorMessage = null))
+    }
+
+    fun replaceNumber(raw: String) {
+        val parsed = DialNumber.parse(raw)
+        if (parsed == null) {
+            publish(_uiState.value.copy(number = "", selectedTab = PhoneTab.Keypad, errorMessage = INVALID_NUMBER_MESSAGE))
+        } else {
+            publish(_uiState.value.copy(number = parsed.value, selectedTab = PhoneTab.Keypad, errorMessage = null))
+        }
     }
 
     fun deleteLastCharacter() {
         val current = _uiState.value
         if (current.number.isEmpty()) return
-
         publish(current.copy(number = current.number.dropLast(1), errorMessage = null))
     }
 
@@ -56,29 +61,7 @@ class PhoneViewModel(
         publish(_uiState.value.copy(number = "", errorMessage = null))
     }
 
-    fun onContactPicked(rawNumber: String) {
-        val parsed = DialNumber.parse(rawNumber)
-        if (parsed == null) {
-            publish(_uiState.value.copy(errorMessage = INVALID_NUMBER_MESSAGE))
-            return
-        }
-
-        publish(
-            _uiState.value.copy(
-                selectedTab = PhoneTab.Keypad,
-                number = parsed.value,
-                errorMessage = null
-            )
-        )
-    }
-
-    fun onContactPickFailed() {
-        publish(
-            _uiState.value.copy(
-                errorMessage = "The selected contact did not contain a usable phone number."
-            )
-        )
-    }
+    fun onContactPicked(rawNumber: String) = replaceNumber(rawNumber)
 
     fun requestDial(): String? {
         val parsed = DialNumber.parse(_uiState.value.number)
@@ -86,17 +69,12 @@ class PhoneViewModel(
             publish(_uiState.value.copy(errorMessage = INVALID_NUMBER_MESSAGE))
             return null
         }
-
         publish(_uiState.value.copy(errorMessage = null))
         return parsed.value
     }
 
-    fun onDiallerUnavailable() {
-        publish(
-            _uiState.value.copy(
-                errorMessage = "No system dialler is available on this device."
-            )
-        )
+    fun showError(message: String) {
+        publish(_uiState.value.copy(errorMessage = message))
     }
 
     private fun publish(next: PhoneUiState) {
