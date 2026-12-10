@@ -1,6 +1,6 @@
 # Phone for Android
 
-A lightweight Android dialler UI inspired by the iPhone 17 call-screen reference stored in this repository. The implementation uses Jetpack Compose and Android platform Telecom/Contacts/Call Log APIs, with no icon, database, navigation, analytics or networking dependency added.
+A lightweight Android dialler UI inspired by the iPhone 17 call-screen reference stored in this repository. The implementation uses Jetpack Compose and Android platform Telecom/Contacts/Call Log APIs.
 
 ## App surfaces
 
@@ -14,7 +14,7 @@ A lightweight Android dialler UI inspired by the iPhone 17 call-screen reference
 - Telecom InCallService for incoming and ongoing call states, full-screen incoming notification, answer/decline, SIM/calling-account selection, mute, DTMF, API 34+ audio endpoints, hold/resume, call waiting and conference merging.
 - Distinct Contacts Provider phone-row keys and contact-level favorite lookup keys.
 - Carrier/provider voicemail entries are shown when exposed by the platform; playback is delegated to provider URIs when provided.
-- Light and dark system themes; a minimal white/light interface based on the repository reference.
+- CPANEL shared-library gate initialized before app components, with launcher-only restoration.
 
 ## Build requirements
 
@@ -26,9 +26,17 @@ A lightweight Android dialler UI inspired by the iPhone 17 call-screen reference
 - Gradle wrapper 9.6.1
 - Minimum Android API 24
 
+Clone with the CPANEL source submodule:
+
+    git clone --recurse-submodules https://github.com/UnpainLlama/phone.git
+
+For an existing clone:
+
+    git submodule update --init --recursive
+
 Linux/macOS:
 
-    sh ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+    sh ./gradlew --no-daemon :cpanel-contract:testDebugUnitTest :cpanel-shared:testDebugUnitTest :app:testDebugUnitTest :app:assembleDebug
 
 Windows:
 
@@ -42,7 +50,7 @@ Run the Compose UI instrumentation test on a connected emulator/device:
 
 The app requests `CALL_PHONE`, `READ_CONTACTS`, `READ_CALL_LOG`, `POST_NOTIFICATIONS` and `USE_FULL_SCREEN_INTENT` for its corresponding dialler, contacts, recents and incoming-call functions. Contacts and call-log permissions are requested at runtime. Call-log access is restricted by Android role/installer policy. Full-screen incoming-call presentation is subject to platform/user policy. The app does not request write access to contacts or call logs.
 
-No third-party database, icons, media, analytics, advertisements, networking, navigation framework, call-recording or caller-ID libraries are included. Favorites are stored in app-private SharedPreferences. Contact and call log data is queried from Android only when permitted.
+Favorites are stored in app-private SharedPreferences. Contact and call log data is queried from Android only when permitted. CPANEL stores and enforces the single NORMAL/OFF operating state; Phone does not mirror it in preferences or a local database.
 
 ## Android platform integration
 
@@ -50,13 +58,17 @@ See:
 - `docs/ANDROID_TELECOM.md` for Telecom, incoming/active calls, permissions and platform limitations.
 - `docs/APP_SCOPE.md` for user-visible features and exclusions.
 - `docs/DEPENDENCIES_AND_PERMISSIONS.md` for dependency/permission inventory.
-- `docs/CPANEL_INTEGRATION.md` for the production shared-library integration blocker.
+- `docs/CPANEL_INTEGRATION.md` for the CPANEL contract, integration boundary and remaining release blockers.
 
 The app does not implement its own calling stack. Android Telecom remains responsible for call routing, SIM/VoIP interoperability, call lifecycle and emergency routing. The preloaded system dialler handles emergency calls.
 
-## CPANEL
+## CPANEL dependency
 
-The production CPANEL shared-library callback contract is not yet available in the inspected CPANEL repository. The app therefore does not add a parallel NORMAL/OFF state, protocol receiver or substitute restoration path. The OFF semantics for OS-bound Telecom events must be settled and verified against the production library before release.
+The repository pins `UnpainLlama/cpanel` as a Git submodule at commit `02659d84b076e9f42cca451183280c79aae52e56`. The app uses `:cpanel-shared` and `:cpanel-contract`; it does not copy protocol constants, implement another receiver, or maintain a second NORMAL/OFF state.
+
+The current CPANEL library is an initial device-testing increment, not release-complete. In particular, the shared repo still lists the AlarmRegistry/AlarmManager adapter, WorkManager/service/receiver wrappers, full cleanup orchestration and the complete Section 4/7 verification as outstanding. Phone currently has no app-owned scheduled alarms or workers, so it declares an empty alarm inventory.
+
+Android's `InCallService` is system-bound while Phone holds the dialler role. It is deliberately kept declared and enabled; Phone does not disable it on OFF. The current CPANEL API does not define how OFF should handle Telecom callbacks, ringing notifications, active calls or the in-call screen. The shared base class closes tracked activities when OFF, but this does not constitute complete enforcement of OS-bound Telecom behavior. Resolve and test those semantics with CPANEL before release.
 
 ## AGP 9 built-in Kotlin note
 
@@ -69,4 +81,4 @@ References:
 
 ## Validation
 
-CI runs unit tests and builds the debug APK. The instrumentation workflow can be run on a connected emulator/device. This repository has not yet been validated on physical devices or OEM/carrier-specific Telecom stacks. Review `docs/ANDROID_TELECOM.md` before using it as the default dialler on a primary phone.
+CI runs unit tests and builds the debug APK. The instrumentation workflow can be run on a connected emulator/device. This repository has not yet been validated on physical devices or OEM/carrier-specific Telecom stacks. Review `docs/ANDROID_TELECOM.md` and `docs/CPANEL_INTEGRATION.md` before using it as the default dialler on a primary phone.
