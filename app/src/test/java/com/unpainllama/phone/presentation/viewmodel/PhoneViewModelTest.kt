@@ -78,6 +78,33 @@ class PhoneViewModelTest {
     }
 
     @Test
+    fun ussdRequestDisplaysNetworkResponseAndCanBeDismissed() {
+        val viewModel = PhoneViewModel(SavedStateHandle())
+        viewModel.onUssdStarted("*123#")
+        assertTrue(viewModel.ussdUiState.value.isLoading)
+
+        viewModel.onUssdResponse("*123#", "Your balance is 50")
+
+        assertEquals("Your balance is 50", viewModel.ussdUiState.value.response)
+        assertFalse(viewModel.ussdUiState.value.isLoading)
+
+        viewModel.dismissUssd()
+        assertEquals("", viewModel.ussdUiState.value.code)
+    }
+
+    @Test
+    fun lateUssdResponseDoesNotReopenDismissedDialog() {
+        val viewModel = PhoneViewModel(SavedStateHandle())
+        viewModel.onUssdStarted("*123#")
+        viewModel.dismissUssd()
+
+        viewModel.onUssdResponse("*123#", "Late response")
+
+        assertEquals("", viewModel.ussdUiState.value.code)
+        assertNull(viewModel.ussdUiState.value.response)
+    }
+
+    @Test
     fun deleteRemovesOnlyLastCharacter() {
         val viewModel = PhoneViewModel(SavedStateHandle())
         viewModel.appendKey("1")

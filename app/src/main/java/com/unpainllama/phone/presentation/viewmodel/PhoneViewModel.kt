@@ -35,11 +35,17 @@ class PhoneViewModel(
     }
 
     fun onUssdResponse(code: String, response: String) {
-        _ussdUiState.value = UssdUiState(code = code, response = response)
+        val current = _ussdUiState.value
+        if (current.code == code && current.isLoading) {
+            _ussdUiState.value = UssdUiState(code = code, response = response)
+        }
     }
 
     fun onUssdError(code: String, error: String) {
-        _ussdUiState.value = UssdUiState(code = code, error = error)
+        val current = _ussdUiState.value
+        if (current.code == code && current.isLoading) {
+            _ussdUiState.value = UssdUiState(code = code, error = error)
+        }
     }
 
     fun dismissUssd() {
