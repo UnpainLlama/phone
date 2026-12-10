@@ -15,4 +15,9 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Phone"
+
+include(":cpanel-contract", ":cpanel-shared")
+project(":cpanel-contract").projectDir = file("cpanel/cpanel-contract")
+project(":cpanel-shared").projectDir = file("cpanel/cpanel-shared")
+
 include(":app")
