@@ -15,7 +15,8 @@ import android.provider.Settings
 import android.telecom.TelecomManager
 import android.telephony.TelephonyManager
 import android.widget.Toast
-import androidx.activity.ComponentActivity
+import com.unpainllama.cpanel.shared.CpanelGate
+import com.unpainllama.cpanel.shared.CpanelGateActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
@@ -31,7 +32,7 @@ import com.unpainllama.phone.presentation.screens.PhoneApp
 import com.unpainllama.phone.presentation.theme.PhoneTheme
 import com.unpainllama.phone.presentation.viewmodel.PhoneViewModel
 
-class MainActivity : ComponentActivity() {
+class MainActivity : CpanelGateActivity() {
 
     private val phoneViewModel: PhoneViewModel by viewModels()
 
@@ -76,8 +77,7 @@ class MainActivity : ComponentActivity() {
         if (granted) requestFullScreenIntentAccessIfNeeded()
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+    override fun onGateContentReady(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         refreshRoleAndPermissions()
         consumeDialIntent(intent)
@@ -103,6 +103,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // CPANEL restores an OFF app asynchronously only after validating the
+        // deliberate launcher launch. Do not run Phone UI startup work before
+        // the library has opened the gate.
+        if (CpanelGate.isOff()) return
         refreshRoleAndPermissions()
         refreshDataToken += 1
         if (isDefaultDialer) requestIncomingCallPermissions()
@@ -111,6 +115,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (CpanelGate.isOff()) return
         consumeDialIntent(intent)
     }
 

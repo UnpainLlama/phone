@@ -1,0 +1,3 @@
+[submodule "cpanel"]
+	path = cpanel
+	url = https://github.com/UnpainLlama/cpanel.git

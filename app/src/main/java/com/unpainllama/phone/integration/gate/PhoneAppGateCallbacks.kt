@@ -1,20 +1,26 @@
 package com.unpainllama.phone.integration.gate
 
-/**
- * App-owned callback responsibilities kept separate from the future CPANEL adapter.
- *
- * This class does not own operating state, gate persistence, protocol handling,
- * background scheduling, an OFF screen, or a restoration entry point.
- */
-internal class PhoneAppGateCallbacks {
+import com.unpainllama.cpanel.shared.AlarmIdentity
+import com.unpainllama.cpanel.shared.GateCallbacks
 
-    fun onTurnedOff() {
-        // No Phone-owned background work or durable call data exists in this release.
-        // Keypad state is transient and is managed by the Activity SavedStateHandle.
+/**
+ * Phone has no app-owned scheduled background work in this build.
+ *
+ * Android Telecom is a system-managed service contract, not an app-owned
+ * AlarmManager/WorkManager job. These callbacks deliberately do not stop or
+ * disable PhoneInCallService because doing so could break the system dialler
+ * role and the handling of calls already in progress.
+ */
+internal class PhoneAppGateCallbacks : GateCallbacks {
+
+    override fun declaredAlarmInventory(): Set<AlarmIdentity> = emptySet()
+
+    override suspend fun onTurnedOff() {
+        // No Phone-owned alarms, workers or durable background tasks exist yet.
+        // CPANEL owns the durable operating state and its gate transitions.
     }
 
-    fun onRestored() {
-        // No managed work needs re-registering in this release.
-        // Future work must use the production CPANEL adapters.
+    override suspend fun onRestored() {
+        // There is no Phone-owned scheduled work to re-register in this build.
     }
 }
