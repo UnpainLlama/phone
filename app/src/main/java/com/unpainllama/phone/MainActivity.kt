@@ -16,6 +16,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.unpainllama.phone.presentation.screens.InCallActivity
 import com.unpainllama.phone.presentation.screens.PhoneApp
 import com.unpainllama.phone.presentation.theme.PhoneTheme
