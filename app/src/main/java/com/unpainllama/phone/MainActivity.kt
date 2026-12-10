@@ -103,6 +103,10 @@ class MainActivity : CpanelGateActivity() {
 
     override fun onResume() {
         super.onResume()
+        // CPANEL restores an OFF app asynchronously only after validating the
+        // deliberate launcher launch. Do not run Phone UI startup work before
+        // the library has opened the gate.
+        if (CpanelGate.isOff()) return
         refreshRoleAndPermissions()
         refreshDataToken += 1
         if (isDefaultDialer) requestIncomingCallPermissions()
