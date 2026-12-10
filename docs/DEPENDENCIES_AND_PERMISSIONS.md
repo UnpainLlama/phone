@@ -24,7 +24,7 @@ The manifest requests only:
 
 | Permission | Reason |
 |---|---|
-| `CALL_PHONE` | Required by `TelecomManager.placeCall` for outgoing calls. |
+| `CALL_PHONE` | Required by `TelecomManager.placeCall` for outgoing calls and `TelephonyManager.sendUssdRequest` for network USSD. |
 | `READ_CONTACTS` | Search and display the device phone contacts, and allow Telecom caller-name lookup. |
 | `READ_CALL_LOG` | Read recents and provider-exposed voicemail log entries. Android treats this as a restricted permission subject to role/installer policy. |
 | `POST_NOTIFICATIONS` | Display incoming call notifications on Android 13 and later. |
@@ -38,4 +38,4 @@ Contacts, call log and notification permissions are requested at runtime where a
 - Exported `InCallService` protected by the system-only `BIND_INCALL_SERVICE` permission. Android Telecom binds it for call-state delivery.
 - Non-exported full-screen in-call Activity opened by the app's incoming-call notification or outgoing call hand-off.
 
-No custom ContentProvider, BroadcastReceiver, widget, deep link, app-owned call database or background scheduler is added. Incoming-call notifications and telecom lifecycle callbacks are driven by Android Telecom.
+No custom ContentProvider, BroadcastReceiver, widget, deep link, app-owned call database or background scheduler is added. USSD handling adds no permission beyond `CALL_PHONE`; it uses the platform telephony service and current default subscription. Incoming-call notifications and telecom lifecycle callbacks are driven by Android Telecom.

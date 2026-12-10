@@ -9,7 +9,7 @@ A lightweight Android default-phone interface inspired by the supplied iPhone 17
 - **Favorites:** locally saved references to contacts, with call and message actions.
 - **Recents:** Android call history, All/Missed filter, call back and call details.
 - **Contacts:** searchable phone contacts, favorite toggle, message/call, and system Contacts creation flow.
-- **Keypad:** dial string entry, DTMF keys, leading plus, delete/clear and call action.
+- **Keypad:** dial string entry, DTMF keys, leading plus, delete/clear and call action. Ordinary USSD requests have a separate result/error dialog; reserved MMI/supplementary-service sequences are delegated to Android Telecom.
 - **Voicemail:** available voicemail call-log entries and provider-delegated playback when a voicemail URI is exposed.
 - **Incoming call:** full-screen notification entry with caller details and answer/decline.
 - **Ongoing call:** timer, mute, DTMF keypad, speaker, hold/resume, add-call hand-off and multiple-call display.
@@ -19,7 +19,7 @@ A lightweight Android default-phone interface inspired by the supplied iPhone 17
 1. The user can request the Android default phone/dialler role from the app.
 2. When role holder, the app calls through `TelecomManager.placeCall` and displays its Telecom-backed in-call activity.
 3. When not default, the entered number is handed to the currently selected default dialler using `ACTION_DIAL`; Phone does not silently place calls.
-4. Incoming and ongoing calls are delivered to `PhoneInCallService` by Android Telecom. Answering, rejecting, disconnecting, holding, DTMF and audio route changes operate on framework `Call` objects.
+4. Incoming and ongoing calls are delivered to `PhoneInCallService` by Android Telecom. Answering, rejecting, disconnecting, holding, DTMF, SIM/account selection, conference eligibility and audio route changes operate on framework `Call` objects.
 
 ## Architecture
 
@@ -31,7 +31,7 @@ A lightweight Android default-phone interface inspired by the supplied iPhone 17
 
 ## Data and permissions
 
-Contacts and call history are queried on an IO dispatcher only after their respective runtime permissions are granted. Favorite references are stored in app-private SharedPreferences; raw address-book entries and call history are not copied into a local database. The app requests no broad write access to contacts or the call log.
+Contacts and call history are queried on an IO dispatcher only after their respective runtime permissions are granted. Phone rows use unique Contacts Provider data IDs for UI identity, while contact-level favorites use the provider lookup key. Favorite references are stored in app-private SharedPreferences; raw address-book entries and call history are not copied into a local database. The app requests no broad write access to contacts or the call log.
 
 The app keeps no custom call database, voicemail store, caller-ID network, media assets, analytics, advertising, third-party tracking, or app-managed scheduled work. System Contacts, SMS and voicemail handlers are used for workflows best owned by those providers.
 
@@ -43,6 +43,7 @@ The native in-call service has to remain declared and bindable to satisfy Androi
 
 ## Not claimed as complete
 
+- USSD requests use the current default mobile subscription. SIM-specific USSD selection and interactive carrier USSD menu sessions are not implemented.
 - Carrier-independent voicemail retrieval/playback is not possible; the screen depends on provider-exposed records and URIs.
 - In-app video-call rendering is not implemented.
 - Call log deletion, call recording, call screening, caller-ID networking and write access to address-book/call-log records are intentionally excluded.

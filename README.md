@@ -9,8 +9,10 @@ A lightweight Android dialler UI inspired by the iPhone 17 call-screen reference
 - Favorites backed by app-private references to Contacts Provider lookup keys.
 - Real call-history reader with All/Missed filtering and call detail, callback and message actions.
 - Keypad with standard digit/letter layout, star/hash, leading plus, clear and delete.
+- Network USSD requests through `TelephonyManager.sendUssdRequest` on API 26+ with response/error display; reserved device/carrier MMI codes are routed through Telecom instead.
 - Android default dialler role request and TelecomManager outgoing call placement.
-- Telecom InCallService for incoming and ongoing call states, full-screen incoming notification, answer/decline, mute, DTMF, speaker, hold/resume and multi-call controls.
+- Telecom InCallService for incoming and ongoing call states, full-screen incoming notification, answer/decline, SIM/calling-account selection, mute, DTMF, API 34+ audio endpoints, hold/resume, call waiting and conference merging.
+- Distinct Contacts Provider phone-row keys and contact-level favorite lookup keys.
 - Carrier/provider voicemail entries are shown when exposed by the platform; playback is delegated to provider URIs when provided.
 - Light and dark system themes; a minimal white/light interface based on the repository reference.
 

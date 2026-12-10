@@ -12,12 +12,13 @@ When the app holds the dialler role and has the required call permission, outgoi
 
 - Main app: Favorites, Recents, Contacts, Keypad and Voicemail.
 - Incoming call: high-priority call notification with full-screen intent, system ringtone channel, answer and decline actions.
-- Ongoing call: caller identity, call state and duration, mute, keypad/DTMF, speaker routing, hold/resume, add-call hand-off and multiple-call visibility.
+- Ongoing call: caller identity, `Call.Details.state`-based state display, call timer, mute, keypad/DTMF, speaker/Bluetooth/wired endpoint routing, hold/resume, add-call hand-off, call waiting, merge eligibility and multiple-call visibility.
+- Account selection: `STATE_SELECT_PHONE_ACCOUNT` presents Telecom's call-capable `PhoneAccount`s and returns the selected `PhoneAccountHandle` through `Call.phoneAccountSelected`.
 - Call history: the Android Call Log provider, newest first, with All/Missed filtering and call detail actions.
 - Contacts: the Android Contacts Provider, search, messaging hand-off, favorites and contact creation through the system Contacts app.
 - Voicemail: entries are shown only when exposed by the device call-log/provider implementation. Playback is delegated to the provider URI handler when one exists.
 
-Telecom owns call state, call concurrency, audio focus, SIM/VoIP call routing, emergency routing and call lifecycle. Phone stores only the display/favorite UI state it owns.
+Telecom owns call state, call concurrency, audio focus, SIM/VoIP call routing, emergency routing and call lifecycle. Phone reads current state from `Call.Details` and treats `Call.details` as nullable while a call is being created or torn down. Phone stores only the display/favorite UI state it owns.
 
 ## Permissions
 
@@ -31,9 +32,16 @@ The manifest declares:
 
 No `WRITE_CONTACTS`, `WRITE_CALL_LOG`, `READ_PHONE_STATE`, `PROCESS_OUTGOING_CALLS`, `MANAGE_OWN_CALLS`, internet, microphone, camera, location, or storage permission is requested. Contact creation/editing, messaging, and voicemail playback are handed to system/provider apps rather than duplicated locally.
 
+## USSD and MMI
+
+Ordinary network USSD codes such as `*123#` use `TelephonyManager.sendUssdRequest` on API 26+ and show the network response or documented failure status. The unscoped `TelephonyManager` is the default active subscription; the current UI does not offer a SIM selector for USSD requests. The single request/result callback is not a complete interactive USSD session engine for every carrier.
+
+Device and supplementary-service MMI strings (for example IMEI queries and call-forwarding control codes) are intentionally not classified as ordinary USSD. They are passed to Android Telecom so the platform's MMI handling and confirmation rules can apply. Some carriers or devices restrict USSD, and call-forwarding codes may return `USSD_ERROR_NOT_ALLOWED`.
+
 ## Platform limitations
 
-- Telecom and carrier implementations vary by device, SIM, region and Android version. Test incoming, outgoing, held, rejected, conference and Bluetooth/wired audio states on physical devices and multiple API levels.
+- Telecom and carrier implementations vary by device, SIM, region and Android version. Test new/connecting/dialling, account selection, ringing, active, holding, disconnecting/disconnected, call waiting, rejected, conference and Bluetooth/wired audio states on physical devices and multiple API levels.
+- Android 14+ audio routing uses `CallEndpoint` callbacks and `requestCallEndpointChange`; the older `CallAudioState` and `setAudioRoute` path is retained only for earlier platform versions.
 - A device may deny or suppress full-screen notifications. In that case Android still controls call delivery, and the user may see a heads-up/system call UI instead.
 - Carrier voicemail is provider-specific. There is no universal third-party API that guarantees message retrieval or playback for every carrier.
 - The dialler UI is audio-call focused. Telecom video state is retained by the framework, but this release does not implement an in-app camera/video surface.
@@ -47,4 +55,6 @@ No `WRITE_CONTACTS`, `WRITE_CALL_LOG`, `READ_PHONE_STATE`, `PROCESS_OUTGOING_CAL
 - https://developer.android.com/reference/android/telecom/Call
 - https://developer.android.com/reference/android/provider/CallLog.Calls
 - https://developer.android.com/reference/android/provider/ContactsContract.CommonDataKinds.Phone
+- https://developer.android.com/reference/android/telephony/TelephonyManager#sendUssdRequest(java.lang.String,android.telephony.TelephonyManager.UssdResponseCallback,android.os.Handler)
+- https://developer.android.com/reference/android/telecom/Call#phoneAccountSelected(android.telecom.PhoneAccountHandle,boolean)
 - https://developer.android.com/reference/android/app/role/RoleManager
