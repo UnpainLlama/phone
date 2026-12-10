@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Phone</string>
-    <string name="cpanel_off_consequence">While Phone is OFF, it cannot start new dialler hand-offs. Calls already handed to Android&apos;s system phone app are outside Phone&apos;s control. This version has no app-managed background work.</string>
+    <string name="cpanel_off_consequence">"While Phone is OFF, it cannot start new dialler hand-offs. Calls already handed to Android's system phone app are outside Phone's control. This version has no app-managed background work."</string>
 </resources>
