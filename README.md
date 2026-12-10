@@ -20,7 +20,7 @@ The Recents screen is intentionally labelled as not connected. This version is n
 - Android SDK Platform 37.2 (API 37)
 - Android Build Tools 37.0.0
 - Android Gradle Plugin 9.5.0
-- Kotlin Android plugin 2.4.10
+- Kotlin Gradle plugin version 2.4.10
 - Gradle wrapper 9.6.1
 - Minimum Android API 24
 
@@ -47,15 +47,15 @@ The wrapper JAR is stored as base64 text in gradle/wrapper/gradle-wrapper.jar.b6
 - docs/DEPENDENCIES_AND_PERMISSIONS.md: dependency and permission inventory.
 - docs/CPANEL_INTEGRATION.md: shared-library integration points and constraints.
 
-## Build-tool compatibility note
+## AGP 9 built-in Kotlin note
 
-The project preserves the versions pinned by the CPANEL prototype. Android's AGP 9.5 documentation sets Gradle 9.6.0 as the minimum and requires JDK 17. Kotlin's published compatibility table lists Kotlin Gradle Plugin 2.4.0–2.4.10 as fully supported through AGP 9.1.0 and Gradle 9.5.0, while Android's AGP documentation also includes a Kotlin 2.4.10 example with AGP 9.5.0. This version combination is pinned as requested, but the exact combined toolchain must be confirmed by an actual Gradle build; no compatibility result is claimed here.
+AGP 9.5 includes built-in Kotlin support. The Kotlin Gradle plugin version 2.4.10 remains pinned centrally, and the Compose compiler plugin is applied at the same version. The separate org.jetbrains.kotlin.android plugin is declared centrally but is not applied to the Android app module, because AGP 9+ already supplies Kotlin compilation and applying that plugin in the module causes a build failure. Gradle 9.6.1 and JDK 17 are retained from the CPANEL prototype. See the Android migration guide and Kotlin Compose compiler migration guide for the required configuration.
 
 References:
 - https://developer.android.com/build/releases/agp-9-5-0-release-notes
-- https://developer.android.com/build/releases/about-agp
-- https://kotlinlang.org/docs/gradle-configure-project.html
+- https://developer.android.com/build/migrate-to-built-in-kotlin
+- https://kotlinlang.org/docs/compose-compiler-migration-guide.html
 
 ## Testing status
 
-Tests are included for number parsing, ViewModel state, saved-state recreation and the keypad-to-dialler UI workflow. Unit tests and APK assembly must be executed in Android CI or on an Android development machine before they can be marked as passed. No APK or device result is included with this source change.
+The first CI run reached the Gradle build and failed at plugin application because the module applied org.jetbrains.kotlin.android alongside AGP 9.5 built-in Kotlin. The source has been adjusted to use built-in Kotlin; the follow-up CI run is the build verification. No APK or device result is included until CI produces one.
