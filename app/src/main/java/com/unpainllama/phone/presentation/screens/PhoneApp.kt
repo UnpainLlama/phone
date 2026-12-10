@@ -33,7 +33,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +66,7 @@ fun PhoneApp(
     isDefaultDialer: Boolean,
     canReadContacts: Boolean,
     canReadCallLog: Boolean,
+    refreshDataToken: Int,
     onDial: (String) -> Unit,
     onRequestDefaultDialer: () -> Unit,
     onRequestDataAccess: () -> Unit,
@@ -82,39 +82,39 @@ fun PhoneApp(
     var missedOnly by remember { mutableStateOf(false) }
     var selectedCall by remember { mutableStateOf<PhoneCallLogEntry?>(null) }
 
-    LaunchedEffect(canReadContacts) {
+    LaunchedEffect(canReadContacts, refreshDataToken) {
         contacts = if (canReadContacts) {
-            withContext(Dispatchers.IO) { PhoneDataRepository.loadContacts(context) }
+            withContext(Dispatchers.IO) {
+                runCatching { PhoneDataRepository.loadContacts(context) }.getOrDefault(emptyList())
+            }
         } else emptyList()
         favorites = withContext(Dispatchers.IO) { PhoneDataRepository.favoriteKeys(context) }
     }
-    LaunchedEffect(canReadCallLog, missedOnly, state.selectedTab) {
-        recentCalls = if (canReadCallLog &&
+    LaunchedEffect(canReadCallLog, missedOnly, state.selectedTab, refreshDataToken) {
+        if (canReadCallLog &&
             (state.selectedTab == PhoneTab.Recents || state.selectedTab == PhoneTab.Voicemail)
         ) {
-            withContext(Dispatchers.IO) {
-                PhoneDataRepository.loadCallLog(context, missedOnly = state.selectedTab == PhoneTab.Recents && missedOnly)
+            recentCalls = withContext(Dispatchers.IO) {
+                runCatching {
+                    PhoneDataRepository.loadCallLog(
+                        context,
+                        missedOnly = state.selectedTab == PhoneTab.Recents && missedOnly
+                    )
+                }.getOrDefault(emptyList())
             }
-        } else recentCalls
+        } else if (!canReadCallLog) {
+            recentCalls = emptyList()
+        }
     }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         bottomBar = {
-            PhoneBottomBar(
-                selectedTab = state.selectedTab,
-                onSelectTab = viewModel::selectTab
-            )
+            PhoneBottomBar(selectedTab = state.selectedTab, onSelectTab = viewModel::selectTab)
         }
     ) { contentPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(contentPadding)
-        ) {
-            if (!isDefaultDialer) {
-                RoleBanner(onClick = onRequestDefaultDialer)
-            }
+        Column(modifier = Modifier.fillMaxSize().padding(contentPadding)) {
+            if (!isDefaultDialer) RoleBanner(onClick = onRequestDefaultDialer)
             when (state.selectedTab) {
                 PhoneTab.Favorites -> FavoritesScreen(
                     contacts = contacts.filter { it.favoriteKey in favorites },
@@ -122,9 +122,7 @@ fun PhoneApp(
                     onRequestAccess = onRequestDataAccess,
                     onCall = onDial,
                     onMessage = onSendMessage,
-                    onToggleFavorite = { contact ->
-                        favorites = PhoneDataRepository.toggleFavorite(context, contact)
-                    }
+                    onToggleFavorite = { favorites = PhoneDataRepository.toggleFavorite(context, it) }
                 )
                 PhoneTab.Recents -> RecentsScreen(
                     calls = recentCalls,
@@ -143,9 +141,7 @@ fun PhoneApp(
                     onAddContact = onAddContact,
                     onCall = onDial,
                     onMessage = onSendMessage,
-                    onToggleFavorite = { contact ->
-                        favorites = PhoneDataRepository.toggleFavorite(context, contact)
-                    }
+                    onToggleFavorite = { favorites = PhoneDataRepository.toggleFavorite(context, it) }
                 )
                 PhoneTab.Keypad -> KeypadScreen(
                     state = state,
@@ -169,38 +165,20 @@ fun PhoneApp(
         CallDetailsDialog(
             entry = entry,
             onDismiss = { selectedCall = null },
-            onCall = {
-                selectedCall = null
-                onDial(entry.number)
-            },
-            onMessage = {
-                selectedCall = null
-                onSendMessage(entry.number)
-            }
+            onCall = { selectedCall = null; onDial(entry.number) },
+            onMessage = { selectedCall = null; onSendMessage(entry.number) }
         )
     }
 }
 
 @Composable
-private fun PhoneBottomBar(
-    selectedTab: PhoneTab,
-    onSelectTab: (PhoneTab) -> Unit
-) {
-    NavigationBar(
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp
-    ) {
+private fun PhoneBottomBar(selectedTab: PhoneTab, onSelectTab: (PhoneTab) -> Unit) {
+    NavigationBar(containerColor = MaterialTheme.colorScheme.surface, tonalElevation = 0.dp) {
         PhoneTab.entries.forEach { tab ->
             NavigationBarItem(
                 selected = selectedTab == tab,
                 onClick = { onSelectTab(tab) },
-                icon = {
-                    Text(
-                        text = tab.symbol,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.Medium
-                    )
-                },
+                icon = { Text(tab.symbol, fontSize = 19.sp, fontWeight = FontWeight.Medium) },
                 label = { Text(tab.title, fontSize = 10.sp, maxLines = 1) },
                 colors = NavigationBarItemDefaults.colors(
                     selectedIconColor = PhoneGreen,
@@ -217,10 +195,7 @@ private fun PhoneBottomBar(
 @Composable
 private fun RoleBanner(onClick: () -> Unit) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant)
-            .padding(horizontal = 18.dp, vertical = 10.dp),
+        modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -235,43 +210,29 @@ private fun RoleBanner(onClick: () -> Unit) {
 }
 
 @Composable
-private fun ScreenHeader(
-    title: String,
-    action: String? = null,
-    onAction: (() -> Unit)? = null
-) {
+private fun ScreenHeader(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 22.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 22.dp, end = 16.dp, top = 16.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Text(title, fontSize = 30.sp, fontWeight = FontWeight.Bold)
-        if (action != null && onAction != null) {
-            TextButton(onClick = onAction) { Text(action, color = PhoneGreen) }
-        }
+        if (action != null && onAction != null) TextButton(onClick = onAction) { Text(action, color = PhoneGreen) }
     }
 }
 
 @Composable
-private fun PermissionMessage(
-    message: String,
-    onRequestAccess: () -> Unit
-) {
+private fun PermissionMessage(message: String, onRequestAccess: () -> Unit) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 28.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Text(message, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(14.dp))
-        Button(
-            onClick = onRequestAccess,
-            colors = ButtonDefaults.buttonColors(containerColor = PhoneGreen)
-        ) { Text("Allow access", color = Color.White) }
+        Button(onClick = onRequestAccess, colors = ButtonDefaults.buttonColors(containerColor = PhoneGreen)) {
+            Text("Allow access", color = Color.White)
+        }
     }
 }
 
@@ -286,21 +247,11 @@ private fun FavoritesScreen(
 ) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Favorites")
-        if (!hasPermission) {
-            PermissionMessage("Allow Contacts access to build your favorites.", onRequestAccess)
-        } else if (contacts.isEmpty()) {
-            EmptyState("No favorites yet", "Add people from Contacts using the star control.")
-        } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
-                items(contacts, key = { it.favoriteKey }) { contact ->
-                    ContactRow(
-                        contact = contact,
-                        favorite = true,
-                        onCall = { onCall(contact.number) },
-                        onMessage = { onMessage(contact.number) },
-                        onToggleFavorite = { onToggleFavorite(contact) }
-                    )
-                }
+        if (!hasPermission) PermissionMessage("Allow Contacts access to build your favorites.", onRequestAccess)
+        else if (contacts.isEmpty()) EmptyState("No favorites yet", "Add people from Contacts using the star control.")
+        else LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
+            items(contacts, key = { it.favoriteKey }) { contact ->
+                ContactRow(contact, true, { onCall(contact.number) }, { onMessage(contact.number) }) { onToggleFavorite(contact) }
             }
         }
     }
@@ -318,26 +269,19 @@ private fun RecentsScreen(
 ) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Recents")
-        Row(
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
+        Row(modifier = Modifier.padding(horizontal = 22.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip("All", !missedOnly) { onFilterChange(false) }
             FilterChip("Missed", missedOnly) { onFilterChange(true) }
         }
-        if (!hasPermission) {
-            PermissionMessage("Allow call history access to display recent calls.", onRequestAccess)
-        } else if (calls.isEmpty()) {
-            EmptyState("No recent calls", "Calls will appear here after they are placed or received.")
-        } else {
-            LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 18.dp)) {
-                items(calls, key = { it.id }) { entry ->
-                    RecentCallRow(
-                        entry = entry,
-                        onCall = { if (entry.number.isNotBlank()) onCall(entry.number) },
-                        onDetails = { onShowDetails(entry) }
-                    )
-                }
+        if (!hasPermission) PermissionMessage("Allow call history access to display recent calls.", onRequestAccess)
+        else if (calls.isEmpty()) EmptyState("No recent calls", "Calls will appear here after they are placed or received.")
+        else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 18.dp)) {
+            items(calls, key = { it.id }) { entry ->
+                RecentCallRow(
+                    entry,
+                    { if (entry.number.isNotBlank()) onCall(entry.number) },
+                    { onShowDetails(entry) }
+                )
             }
         }
     }
@@ -360,19 +304,11 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun RecentCallRow(
-    entry: PhoneCallLogEntry,
-    onCall: () -> Unit,
-    onDetails: () -> Unit
-) {
+private fun RecentCallRow(entry: PhoneCallLogEntry, onCall: () -> Unit, onDetails: () -> Unit) {
     val missed = entry.type == CallLog.Calls.MISSED_TYPE ||
-        entry.type == CallLog.Calls.REJECTED_TYPE ||
-        entry.type == CallLog.Calls.BLOCKED_TYPE
+        entry.type == CallLog.Calls.REJECTED_TYPE || entry.type == CallLog.Calls.BLOCKED_TYPE
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(onClick = onCall, onLongClick = onDetails)
-            .padding(horizontal = 22.dp, vertical = 13.dp),
+        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = onCall, onLongClick = onDetails).padding(horizontal = 22.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ContactAvatar(entry.displayName)
@@ -391,9 +327,7 @@ private fun RecentCallRow(
                 maxLines = 1
             )
         }
-        TextButton(onClick = onCall, enabled = entry.number.isNotBlank()) {
-            Text("☎", color = PhoneGreen, fontSize = 20.sp)
-        }
+        TextButton(onClick = onCall, enabled = entry.number.isNotBlank()) { Text("☎", color = PhoneGreen, fontSize = 20.sp) }
         TextButton(onClick = onDetails) { Text("i", color = PhoneGreen, fontSize = 18.sp) }
     }
     Hairline()
@@ -413,16 +347,12 @@ private fun ContactsScreen(
     var query by remember { mutableStateOf("") }
     val filtered = remember(contacts, query) {
         if (query.isBlank()) contacts
-        else contacts.filter {
-            it.name.contains(query, ignoreCase = true) ||
-                it.number.contains(query, ignoreCase = true)
-        }
+        else contacts.filter { it.name.contains(query, ignoreCase = true) || it.number.contains(query, ignoreCase = true) }
     }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Contacts", "+ Add", onAddContact)
-        if (!hasPermission) {
-            PermissionMessage("Allow Contacts access to browse and search your address book.", onRequestAccess)
-        } else {
+        if (!hasPermission) PermissionMessage("Allow Contacts access to browse and search your address book.", onRequestAccess)
+        else {
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -431,19 +361,16 @@ private fun ContactsScreen(
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp)
             )
-            if (filtered.isEmpty()) {
-                EmptyState("No contacts found", "Try another name or number.")
-            } else {
-                LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp)) {
-                    items(filtered, key = { it.favoriteKey }) { contact ->
-                        ContactRow(
-                            contact = contact,
-                            favorite = contact.favoriteKey in favorites,
-                            onCall = { onCall(contact.number) },
-                            onMessage = { onMessage(contact.number) },
-                            onToggleFavorite = { onToggleFavorite(contact) }
-                        )
-                    }
+            if (filtered.isEmpty()) EmptyState("No contacts found", "Try another name or number.")
+            else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 20.dp)) {
+                items(filtered, key = { it.favoriteKey }) { contact ->
+                    ContactRow(
+                        contact,
+                        contact.favoriteKey in favorites,
+                        { onCall(contact.number) },
+                        { onMessage(contact.number) },
+                        { onToggleFavorite(contact) }
+                    )
                 }
             }
         }
@@ -459,24 +386,15 @@ private fun ContactRow(
     onToggleFavorite: () -> Unit
 ) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 9.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         ContactAvatar(contact.name)
         Column(modifier = Modifier.weight(1f).padding(start = 13.dp)) {
             Text(contact.name.ifBlank { contact.number }, fontWeight = FontWeight.Medium, maxLines = 1)
-            Text(
-                contact.number,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1
-            )
+            Text(contact.number, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 1)
         }
-        TextButton(onClick = onToggleFavorite) {
-            Text(if (favorite) "★" else "☆", color = PhoneGreen, fontSize = 22.sp)
-        }
+        TextButton(onClick = onToggleFavorite) { Text(if (favorite) "★" else "☆", color = PhoneGreen, fontSize = 22.sp) }
         TextButton(onClick = onMessage) { Text("Message", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 11.sp) }
         TextButton(onClick = onCall) { Text("☎", color = PhoneGreen, fontSize = 19.sp) }
     }
@@ -493,33 +411,27 @@ private fun VoicemailScreen(
 ) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Voicemail")
-        if (!hasPermission) {
-            PermissionMessage("Allow call history access to check for voicemail entries.", onRequestAccess)
-        } else if (calls.isEmpty()) {
-            EmptyState(
-                "No voicemail messages",
-                "Voicemail is provided by your carrier. Messages appear here when the phone system exposes them in the call log."
-            )
-        } else {
-            LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
-                items(calls, key = { it.id }) { entry ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        ContactAvatar(entry.displayName)
-                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(entry.displayName, fontWeight = FontWeight.Medium)
-                            Text(entry.relativeDate.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(PhoneDataRepository.formatDuration(entry.durationSeconds), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        if (!entry.voicemailUri.isNullOrBlank()) {
-                            TextButton(onClick = { onPlay(entry.voicemailUri) }) { Text("Play", color = PhoneGreen) }
-                        }
-                        TextButton(onClick = { if (entry.number.isNotBlank()) onCall(entry.number) }) { Text("☎", color = PhoneGreen) }
+        if (!hasPermission) PermissionMessage("Allow call history access to check for voicemail entries.", onRequestAccess)
+        else if (calls.isEmpty()) EmptyState(
+            "No voicemail messages",
+            "Voicemail is provided by your carrier. Messages appear here when the phone system exposes them in the call log."
+        )
+        else LazyColumn(contentPadding = PaddingValues(bottom = 18.dp)) {
+            items(calls, key = { it.id }) { entry ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 22.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    ContactAvatar(entry.displayName)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(entry.displayName, fontWeight = FontWeight.Medium)
+                        Text(entry.relativeDate.toString(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(PhoneDataRepository.formatDuration(entry.durationSeconds), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Hairline()
+                    if (!entry.voicemailUri.isNullOrBlank()) TextButton(onClick = { onPlay(entry.voicemailUri) }) { Text("Play", color = PhoneGreen) }
+                    TextButton(onClick = { if (entry.number.isNotBlank()) onCall(entry.number) }) { Text("☎", color = PhoneGreen) }
                 }
+                Hairline()
             }
         }
     }
@@ -533,15 +445,9 @@ private fun KeypadScreen(
     onClear: () -> Unit,
     onCall: () -> Unit
 ) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 10.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
+    Column(modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         ScreenHeader("Keypad")
-        Box(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            contentAlignment = Alignment.Center
-        ) {
+        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     state.number.ifEmpty { "Enter number" },
@@ -555,9 +461,7 @@ private fun KeypadScreen(
                     TextButton(onClick = onClear, enabled = state.number.isNotEmpty()) { Text("Clear") }
                     TextButton(onClick = onDelete, enabled = state.number.isNotEmpty()) { Text("Delete") }
                 }
-                state.errorMessage?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
+                state.errorMessage?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
             }
         }
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -565,10 +469,10 @@ private fun KeypadScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally), modifier = Modifier.fillMaxWidth()) {
                     row.forEach { key ->
                         KeypadKey(
-                            number = key.number,
-                            letters = key.letters,
-                            onClick = { onKeyPress(key.number) },
-                            onLongClick = if (key.number == "0") ({ onKeyPress("+") }) else null
+                            key.number,
+                            key.letters,
+                            { onKeyPress(key.number) },
+                            if (key.number == "0") ({ onKeyPress("+") }) else null
                         )
                     }
                 }
@@ -594,42 +498,24 @@ private fun KeypadScreen(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun KeypadKey(
-    number: String,
-    letters: String,
-    onClick: () -> Unit,
-    onLongClick: (() -> Unit)?
-) {
+private fun KeypadKey(number: String, letters: String, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
     Box(
-        modifier = Modifier.size(68.dp).clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+        modifier = Modifier.size(68.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant)
             .combinedClickable(role = Role.Button, onClick = onClick, onLongClick = onLongClick)
             .semantics { contentDescription = number },
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text(number, fontSize = 27.sp, color = MaterialTheme.colorScheme.onSurface)
-            Text(
-                if (number == "0") "+" else letters,
-                fontSize = 8.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(if (number == "0") "+" else letters, fontSize = 8.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
 private fun ContactAvatar(name: String) {
-    Box(
-        modifier = Modifier.size(46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            name.firstOrNull()?.uppercase() ?: "?",
-            fontSize = 18.sp,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontWeight = FontWeight.Medium
-        )
+    Box(modifier = Modifier.size(46.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant), contentAlignment = Alignment.Center) {
+        Text(name.firstOrNull()?.uppercase() ?: "?", fontSize = 18.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -648,10 +534,7 @@ private fun EmptyState(title: String, message: String) {
 
 @Composable
 private fun Hairline() {
-    Spacer(
-        Modifier.fillMaxWidth().padding(start = 76.dp).height(0.5.dp)
-            .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-    )
+    Spacer(Modifier.fillMaxWidth().padding(start = 76.dp).height(0.5.dp).background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)))
 }
 
 @Composable
@@ -671,9 +554,7 @@ private fun CallDetailsDialog(
                 Text("Duration: " + PhoneDataRepository.formatDuration(entry.durationSeconds))
             }
         },
-        confirmButton = {
-            TextButton(onClick = onCall) { Text("Call", color = PhoneGreen) }
-        },
+        confirmButton = { TextButton(onClick = onCall) { Text("Call", color = PhoneGreen) } },
         dismissButton = {
             Row {
                 TextButton(onClick = onMessage) { Text("Message") }

@@ -17,7 +17,9 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.unpainllama.phone.presentation.navigation.PhoneTab
 import com.unpainllama.phone.presentation.screens.InCallActivity
 import com.unpainllama.phone.presentation.screens.PhoneApp
 import com.unpainllama.phone.presentation.theme.PhoneTheme
@@ -27,9 +29,10 @@ class MainActivity : ComponentActivity() {
 
     private val phoneViewModel: PhoneViewModel by viewModels()
 
-    private var isDefaultDialer by androidx.compose.runtime.mutableStateOf(false)
-    private var canReadContacts by androidx.compose.runtime.mutableStateOf(false)
-    private var canReadCallLog by androidx.compose.runtime.mutableStateOf(false)
+    private var isDefaultDialer by mutableStateOf(false)
+    private var canReadContacts by mutableStateOf(false)
+    private var canReadCallLog by mutableStateOf(false)
+    private var refreshDataToken by mutableStateOf(0)
     private var pendingNumber: String? = null
 
     private val roleRequest = registerForActivityResult(
@@ -56,7 +59,7 @@ class MainActivity : ComponentActivity() {
 
     private val notificationPermissionRequest = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { /* Incoming calls remain manageable from Android's system UI if notifications are denied. */ }
+    ) { /* A user can change this permission later in Android settings. */ }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +74,7 @@ class MainActivity : ComponentActivity() {
                     isDefaultDialer = isDefaultDialer,
                     canReadContacts = canReadContacts,
                     canReadCallLog = canReadCallLog,
+                    refreshDataToken = refreshDataToken,
                     onDial = ::dialNumber,
                     onRequestDefaultDialer = ::requestDefaultDialer,
                     onRequestDataAccess = ::requestDataAccess,
@@ -85,6 +89,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         refreshRoleAndPermissions()
+        refreshDataToken += 1
         if (isDefaultDialer) requestNotificationsIfNeeded()
     }
 
@@ -99,7 +104,10 @@ class MainActivity : ComponentActivity() {
             intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() }?.let(phoneViewModel::replaceNumber)
         }
         if (intent?.getBooleanExtra(EXTRA_OPEN_KEYPAD, false) == true) {
-            phoneViewModel.selectTab(com.unpainllama.phone.presentation.navigation.PhoneTab.Keypad)
+            phoneViewModel.selectTab(PhoneTab.Keypad)
+        }
+        if (intent?.getBooleanExtra(EXTRA_OPEN_CONTACTS, false) == true) {
+            phoneViewModel.selectTab(PhoneTab.Contacts)
         }
     }
 
@@ -137,11 +145,13 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestNotificationsIfNeeded() {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        if (Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        ) return
+        val prefs = getSharedPreferences("phone_permission_prompts", MODE_PRIVATE)
+        if (prefs.getBoolean("notification_prompt_shown", false)) return
+        prefs.edit().putBoolean("notification_prompt_shown", true).apply()
+        notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     private fun dialNumber(number: String) {
@@ -149,9 +159,7 @@ class MainActivity : ComponentActivity() {
         if (!isDefaultDialer) {
             val defaultPackage = telecomManager().defaultDialerPackage
             val intent = Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null))
-            if (!defaultPackage.isNullOrBlank() && defaultPackage != packageName) {
-                intent.setPackage(defaultPackage)
-            }
+            if (!defaultPackage.isNullOrBlank() && defaultPackage != packageName) intent.setPackage(defaultPackage)
             try {
                 startActivity(intent)
             } catch (_: ActivityNotFoundException) {
@@ -172,9 +180,9 @@ class MainActivity : ComponentActivity() {
         try {
             telecomManager().placeCall(Uri.fromParts("tel", number, null), Bundle())
             startActivity(Intent(this, InCallActivity::class.java))
-        } catch (security: SecurityException) {
+        } catch (_: SecurityException) {
             phoneViewModel.showError("Android did not grant permission to place this call.")
-        } catch (failure: RuntimeException) {
+        } catch (_: RuntimeException) {
             phoneViewModel.showError("The call could not be started on this device.")
         }
     }
@@ -201,5 +209,6 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_OPEN_KEYPAD = "open_keypad"
+        const val EXTRA_OPEN_CONTACTS = "open_contacts"
     }
 }

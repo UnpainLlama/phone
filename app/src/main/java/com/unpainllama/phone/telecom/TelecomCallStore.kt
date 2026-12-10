@@ -3,7 +3,6 @@ package com.unpainllama.phone.telecom
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
-import android.telecom.VideoProfile
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -14,7 +13,8 @@ data class CallUiItem(
     val state: Int,
     val connectTimeMillis: Long,
     val canHold: Boolean,
-    val isConference: Boolean
+    val isConference: Boolean,
+    val isVideoCall: Boolean
 )
 
 data class CallAudioUiState(
@@ -42,6 +42,7 @@ object TelecomCallStore {
                 if (callsById.values.none { it === call }) add(call)
             }
         }
+        service.callAudioState?.let(::updateAudioState)
     }
 
     fun detach(service: InCallService) {
@@ -99,7 +100,8 @@ object TelecomCallStore {
                 state = call.state,
                 connectTimeMillis = details.connectTimeMillis,
                 canHold = details.callCapabilities and Call.Details.CAPABILITY_HOLD != 0,
-                isConference = call.children.isNotEmpty()
+                isConference = call.children.isNotEmpty(),
+                isVideoCall = details.videoState != 0
             )
         }
     }
@@ -107,7 +109,7 @@ object TelecomCallStore {
     private fun find(id: Int): Call? = synchronized(this) { callsById[id] }
 
     fun answer(id: Int) {
-        find(id)?.answer(VideoProfile.STATE_AUDIO_ONLY)
+        find(id)?.let { call -> call.answer(call.details.videoState) }
     }
 
     fun reject(id: Int) {
@@ -121,6 +123,12 @@ object TelecomCallStore {
     fun toggleHold(id: Int) {
         find(id)?.let { call ->
             if (call.state == Call.STATE_HOLDING) call.unhold() else call.hold()
+        }
+    }
+
+    fun selectCall(id: Int) {
+        find(id)?.let { call ->
+            if (call.state == Call.STATE_HOLDING) call.unhold()
         }
     }
 
@@ -141,14 +149,18 @@ object TelecomCallStore {
         inCallService?.setMuted(muted)
     }
 
-    fun toggleSpeaker() {
+    fun cycleAudioRoute() {
         val service = inCallService ?: return
-        val audioState = service.callAudioState ?: return
-        val next = if (audioState.route == CallAudioState.ROUTE_SPEAKER) {
+        val state = service.callAudioState ?: return
+        val candidates = listOf(
+            CallAudioState.ROUTE_BLUETOOTH,
+            CallAudioState.ROUTE_WIRED_HEADSET,
+            CallAudioState.ROUTE_SPEAKER,
             CallAudioState.ROUTE_EARPIECE
-        } else {
-            CallAudioState.ROUTE_SPEAKER
-        }
+        ).filter { route -> state.supportedRouteMask and route != 0 }
+        if (candidates.isEmpty()) return
+        val currentIndex = candidates.indexOf(state.route)
+        val next = candidates[(currentIndex + 1).mod(candidates.size)]
         service.setAudioRoute(next)
     }
 }

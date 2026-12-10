@@ -2,6 +2,8 @@ package com.unpainllama.phone.presentation.screens
 
 import android.content.Intent
 import android.os.Bundle
+import android.telecom.Call
+import android.telecom.CallAudioState
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -27,9 +29,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -45,6 +49,7 @@ import com.unpainllama.phone.presentation.theme.PhoneTheme
 import com.unpainllama.phone.telecom.CallUiItem
 import com.unpainllama.phone.telecom.TelecomCallStore
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 class InCallActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -55,25 +60,33 @@ class InCallActivity : ComponentActivity() {
             PhoneTheme {
                 val calls by TelecomCallStore.calls.collectAsState()
                 val audio by TelecomCallStore.audio.collectAsState()
-                val targetId = intent.getIntExtra(EXTRA_CALL_ID, -1)
-                val currentCall = calls.firstOrNull { it.id == targetId }
-                    ?: calls.firstOrNull { it.state != android.telecom.Call.STATE_DISCONNECTED }
+                var selectedCallId by remember { mutableIntStateOf(intent.getIntExtra(EXTRA_CALL_ID, -1)) }
                 var hasSeenCall by remember { mutableStateOf(calls.isNotEmpty()) }
-                LaunchedEffect(calls) {
-                    if (calls.isNotEmpty()) hasSeenCall = true
-                    else if (hasSeenCall) finish()
+                LaunchedEffect(calls, selectedCallId) {
+                    if (calls.isNotEmpty()) {
+                        hasSeenCall = true
+                        if (calls.none { it.id == selectedCallId }) {
+                            selectedCallId = calls.firstOrNull { it.state == Call.STATE_ACTIVE }?.id
+                                ?: calls.first().id
+                        }
+                    } else if (hasSeenCall) {
+                        finish()
+                    }
                 }
+                val currentCall = calls.firstOrNull { it.id == selectedCallId }
+                    ?: calls.firstOrNull { it.state != Call.STATE_DISCONNECTED }
+                val otherCalls = calls.filter { it.id != currentCall?.id }
                 Surface(color = MaterialTheme.colorScheme.background) {
                     InCallScreen(
                         call = currentCall,
-                        otherCalls = calls.filter { it.id != currentCall?.id },
+                        otherCalls = otherCalls,
                         audioMuted = audio.muted,
-                        speakerOn = audio.route == android.telecom.CallAudioState.ROUTE_SPEAKER,
+                        audioRoute = audio.route,
                         onAnswer = { currentCall?.let { TelecomCallStore.answer(it.id) } },
                         onDecline = { currentCall?.let { TelecomCallStore.reject(it.id) } },
                         onEnd = { currentCall?.let { TelecomCallStore.disconnect(it.id) } },
                         onMute = { TelecomCallStore.setMuted(!audio.muted) },
-                        onSpeaker = TelecomCallStore::toggleSpeaker,
+                        onAudio = TelecomCallStore::cycleAudioRoute,
                         onHold = { currentCall?.let { TelecomCallStore.toggleHold(it.id) } },
                         onDigit = { digit, pressed ->
                             currentCall?.let { TelecomCallStore.playDtmf(it.id, digit, pressed) }
@@ -81,7 +94,14 @@ class InCallActivity : ComponentActivity() {
                         onAddCall = {
                             startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_KEYPAD, true))
                         },
-                        onSelectCall = { /* Telecom controls the foreground call; the state updates automatically. */ }
+                        onOpenContacts = {
+                            startActivity(Intent(this, MainActivity::class.java).putExtra(MainActivity.EXTRA_OPEN_CONTACTS, true))
+                        },
+                        onSelectCall = { id ->
+                            selectedCallId = id
+                            TelecomCallStore.selectCall(id)
+                        },
+                        onMerge = TelecomCallStore::mergeCalls
                     )
                 }
             }
@@ -114,16 +134,18 @@ private fun InCallScreen(
     call: CallUiItem?,
     otherCalls: List<CallUiItem>,
     audioMuted: Boolean,
-    speakerOn: Boolean,
+    audioRoute: Int,
     onAnswer: () -> Unit,
     onDecline: () -> Unit,
     onEnd: () -> Unit,
     onMute: () -> Unit,
-    onSpeaker: () -> Unit,
+    onAudio: () -> Unit,
     onHold: () -> Unit,
     onDigit: (Char, Boolean) -> Unit,
     onAddCall: () -> Unit,
-    onSelectCall: (Int) -> Unit
+    onOpenContacts: () -> Unit,
+    onSelectCall: (Int) -> Unit,
+    onMerge: () -> Unit
 ) {
     var showKeypad by remember { mutableStateOf(false) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -135,23 +157,14 @@ private fun InCallScreen(
     }
 
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 28.dp, vertical = 24.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(
-            "Phone",
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        Text("Phone", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.weight(1f))
         val name = call?.displayName ?: "Connecting call"
         Box(
-            modifier = Modifier
-                .size(112.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+            modifier = Modifier.size(112.dp).clip(CircleShape).background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
             Text(
@@ -168,23 +181,24 @@ private fun InCallScreen(
             Text(call?.number.orEmpty(), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         Spacer(Modifier.height(10.dp))
+        val stateText = when (call?.state) {
+            Call.STATE_RINGING -> "Incoming call"
+            Call.STATE_DIALING -> "Calling…"
+            Call.STATE_CONNECTING -> "Connecting…"
+            Call.STATE_ACTIVE -> call.connectTimeMillis.takeIf { it > 0L }?.let {
+                formatElapsed(now - it)
+            } ?: "Connected"
+            Call.STATE_HOLDING -> "On hold"
+            Call.STATE_DISCONNECTING -> "Ending call…"
+            else -> if (call == null) "Waiting for call…" else "Call"
+        }
         Text(
-            text = when (call?.state) {
-                android.telecom.Call.STATE_RINGING -> "Incoming call"
-                android.telecom.Call.STATE_DIALING -> "Calling…"
-                android.telecom.Call.STATE_CONNECTING -> "Connecting…"
-                android.telecom.Call.STATE_ACTIVE -> call.connectTimeMillis.takeIf { it > 0L }?.let {
-                    formatElapsed(now - it)
-                } ?: "Connected"
-                android.telecom.Call.STATE_HOLDING -> "On hold"
-                android.telecom.Call.STATE_DISCONNECTING -> "Ending call…"
-                else -> if (call == null) "Waiting for call…" else "Call"
-            },
+            if (call?.isVideoCall == true) "Video call · $stateText" else stateText,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 15.sp
         )
         if (otherCalls.isNotEmpty()) {
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(14.dp))
             otherCalls.forEach { other ->
                 TextButton(onClick = { onSelectCall(other.id) }) {
                     Text("Other call: " + other.displayName + " · " + callStateLabel(other.state))
@@ -193,66 +207,74 @@ private fun InCallScreen(
         }
         Spacer(Modifier.weight(1f))
 
-        if (call?.state == android.telecom.Call.STATE_RINGING) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CallActionButton("Decline", Color(0xFFE5484D), onDecline)
-                CallActionButton("Answer", PhoneGreen, onAnswer)
+        if (call?.state == Call.STATE_RINGING) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+                CallActionButton("Decline", "×", Color(0xFFE5484D), onDecline)
+                CallActionButton("Answer", "☎", PhoneGreen, onAnswer)
             }
         } else {
             if (showKeypad) {
                 InCallDialPad(onDigit = onDigit)
-                Spacer(Modifier.height(18.dp))
+                Spacer(Modifier.height(12.dp))
             } else {
-                Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(18.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         SmallCallControl("Mute", audioMuted, onMute)
-                        SmallCallControl("Keypad", showKeypad, { showKeypad = true })
-                        SmallCallControl("Speaker", speakerOn, onSpeaker)
+                        SmallCallControl("Keypad", false, { showKeypad = true })
+                        SmallCallControl(audioRouteLabel(audioRoute), audioRoute == CallAudioState.ROUTE_SPEAKER, onAudio)
                     }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                         SmallCallControl("Add call", false, onAddCall)
                         SmallCallControl(
-                            if (call?.state == android.telecom.Call.STATE_HOLDING) "Resume" else "Hold",
-                            call?.state == android.telecom.Call.STATE_HOLDING,
-                            onHold
+                            if (call?.state == Call.STATE_HOLDING) "Resume" else "Hold",
+                            call?.state == Call.STATE_HOLDING,
+                            onHold,
+                            enabled = call?.canHold == true
                         )
-                        SmallCallControl("Contacts", false, onAddCall)
+                        SmallCallControl("Contacts", false, onOpenContacts)
+                    }
+                    if (otherCalls.isNotEmpty()) {
+                        TextButton(onClick = onMerge) { Text("Merge calls", color = PhoneGreen) }
                     }
                 }
-                Spacer(Modifier.height(28.dp))
+                Spacer(Modifier.height(24.dp))
             }
             if (showKeypad) {
                 TextButton(onClick = { showKeypad = false }) { Text("Hide keypad") }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
             }
-            CallActionButton("End call", Color(0xFFE5484D), onEnd)
+            CallActionButton("End call", "×", Color(0xFFE5484D), onEnd)
         }
         Spacer(Modifier.height(24.dp))
     }
 }
 
 @Composable
-private fun CallActionButton(label: String, color: Color, onClick: () -> Unit) {
-    Button(
-        onClick = onClick,
-        shape = CircleShape,
-        colors = ButtonDefaults.buttonColors(containerColor = color),
-        modifier = Modifier.size(76.dp)
-    ) {
-        Text(if (label == "Answer") "☎" else if (label == "Decline" || label == "End call") "×" else "☎", fontSize = 27.sp)
-    }
-    Text(label, modifier = Modifier.padding(top = 5.dp), style = MaterialTheme.typography.labelMedium)
-}
-
-@Composable
-private fun SmallCallControl(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun CallActionButton(label: String, glyph: String, color: Color, onClick: () -> Unit) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Button(
             onClick = onClick,
+            shape = CircleShape,
+            colors = ButtonDefaults.buttonColors(containerColor = color),
+            modifier = Modifier.size(76.dp)
+        ) {
+            Text(glyph, fontSize = 27.sp)
+        }
+        Text(label, modifier = Modifier.padding(top = 6.dp), style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+private fun SmallCallControl(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    enabled: Boolean = true
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Button(
+            onClick = onClick,
+            enabled = enabled,
             shape = CircleShape,
             modifier = Modifier.size(68.dp),
             colors = ButtonDefaults.buttonColors(
@@ -260,11 +282,7 @@ private fun SmallCallControl(label: String, selected: Boolean, onClick: () -> Un
                 contentColor = if (selected) Color.White else MaterialTheme.colorScheme.onSurface
             )
         ) {
-            Text(
-                label.take(1),
-                fontSize = 23.sp,
-                fontWeight = FontWeight.Medium
-            )
+            Text(label.take(1), fontSize = 23.sp, fontWeight = FontWeight.Medium)
         }
         Text(label, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 6.dp))
     }
@@ -272,17 +290,27 @@ private fun SmallCallControl(label: String, selected: Boolean, onClick: () -> Un
 
 @Composable
 private fun InCallDialPad(onDigit: (Char, Boolean) -> Unit) {
+    val scope = rememberCoroutineScope()
     val rows = listOf("123", "456", "789", "*0#")
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         rows.forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(28.dp)) {
-                row.forEach { char ->
+                row.forEach { digit ->
                     Button(
-                        onClick = { onDigit(char, true); onDigit(char, false) },
+                        onClick = {
+                            scope.launch {
+                                onDigit(digit, true)
+                                delay(120)
+                                onDigit(digit, false)
+                            }
+                        },
                         modifier = Modifier.size(54.dp),
                         shape = CircleShape,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface)
-                    ) { Text(char.toString(), fontSize = 20.sp) }
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            contentColor = MaterialTheme.colorScheme.onSurface
+                        )
+                    ) { Text(digit.toString(), fontSize = 20.sp) }
                 }
             }
         }
@@ -290,10 +318,17 @@ private fun InCallDialPad(onDigit: (Char, Boolean) -> Unit) {
 }
 
 private fun callStateLabel(state: Int): String = when (state) {
-    android.telecom.Call.STATE_ACTIVE -> "Active"
-    android.telecom.Call.STATE_HOLDING -> "On hold"
-    android.telecom.Call.STATE_RINGING -> "Ringing"
+    Call.STATE_ACTIVE -> "Active"
+    Call.STATE_HOLDING -> "On hold"
+    Call.STATE_RINGING -> "Ringing"
     else -> "Connecting"
+}
+
+private fun audioRouteLabel(route: Int): String = when (route) {
+    CallAudioState.ROUTE_BLUETOOTH -> "Bluetooth"
+    CallAudioState.ROUTE_WIRED_HEADSET -> "Wired"
+    CallAudioState.ROUTE_SPEAKER -> "Speaker"
+    else -> "Phone"
 }
 
 private fun formatElapsed(durationMillis: Long): String {
