@@ -128,7 +128,10 @@ object TelecomCallStore {
 
     fun selectCall(id: Int) {
         find(id)?.let { call ->
-            if (call.state == Call.STATE_HOLDING) call.unhold()
+            when (call.state) {
+                Call.STATE_RINGING -> call.answer(call.details.videoState)
+                Call.STATE_HOLDING -> call.unhold()
+            }
         }
     }
 
