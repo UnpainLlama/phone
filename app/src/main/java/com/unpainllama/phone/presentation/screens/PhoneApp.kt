@@ -190,7 +190,7 @@ fun PhoneApp(
                             Text("Waiting for your mobile network…")
                         }
                         ussdState.error != null -> Text(
-                            ussdState.error,
+                            ussdState.error.orEmpty(),
                             color = MaterialTheme.colorScheme.error
                         )
                         else -> Text(

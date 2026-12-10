@@ -17,7 +17,7 @@ data class DialNumber private constructor(val value: String) {
                     character == '+' -> {
                         val atStart = normalized.isEmpty()
                         val afterMmiSeparator = normalized.isNotEmpty() && normalized.last() == '*'
-                        val currentFieldHasPlus = normalized.substringAfterLast('*').contains('+')
+                        val currentFieldHasPlus = normalized.toString().substringAfterLast('*').contains('+')
                         if ((!atStart && !afterMmiSeparator) || currentFieldHasPlus) return null
                         normalized.append(character)
                     }

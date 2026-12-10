@@ -29,6 +29,17 @@ class DialNumberTest {
     }
 
     @Test
+    fun parseAllowsPlusInMmiForwardingNumberField() {
+        val result = DialNumber.parse("**21*+27 12 345 6789#")
+        assertEquals("**21*+27123456789#", result?.value)
+    }
+
+    @Test
+    fun parseRejectsPlusSignInsideAnMmiField() {
+        assertNull(DialNumber.parse("*12+3#"))
+    }
+
+    @Test
     fun parseRejectsPlusSignAfterFirstCharacter() {
         assertNull(DialNumber.parse("12+34"))
     }
