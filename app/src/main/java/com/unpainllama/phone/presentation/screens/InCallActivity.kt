@@ -193,7 +193,7 @@ private fun InCallScreen(
     onMerge: () -> Unit,
     initialShowDialpad: Boolean
 ) {
-    var showKeypad by remember { mutableStateOf(initialShowDialpad) }
+    var showKeypad by remember(initialShowDialpad) { mutableStateOf(initialShowDialpad) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     LaunchedEffect(call?.id, call?.state) {
