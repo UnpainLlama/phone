@@ -114,7 +114,7 @@ class PhoneViewModel(
     private companion object {
         const val KEY_TAB = "selected_tab"
         const val KEY_NUMBER = "dial_number"
-        const val MAX_NUMBER_LENGTH = 32
+        const val MAX_NUMBER_LENGTH = 40
         const val ALLOWED_KEYPAD_CHARACTERS = "0123456789*#+"
         const val INVALID_NUMBER_MESSAGE = "Enter a valid phone number."
     }

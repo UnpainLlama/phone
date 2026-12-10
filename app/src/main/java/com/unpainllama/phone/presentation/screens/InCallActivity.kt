@@ -62,7 +62,10 @@ class InCallActivity : ComponentActivity() {
         selectedCallId = intent.getIntExtra(EXTRA_CALL_ID, -1)
         openDialpad = intent.getBooleanExtra(EXTRA_SHOW_DIALPAD, false)
 
-        if (consumeAction(intent)) return
+        if (consumeAction(intent)) {
+            finish()
+            return
+        }
 
         setContent {
             PhoneTheme {
@@ -85,6 +88,7 @@ class InCallActivity : ComponentActivity() {
                 val currentCall = calls.firstOrNull { it.id == selectedCallId }
                     ?: calls.firstOrNull { it.state != Call.STATE_DISCONNECTED }
                 val otherCalls = calls.filter { it.id != currentCall?.id }
+                val phoneAccounts = TelecomCallStore.availablePhoneAccountOptions()
 
                 Surface(color = MaterialTheme.colorScheme.background) {
                     InCallScreen(
@@ -94,6 +98,10 @@ class InCallActivity : ComponentActivity() {
                         legacyAudioRoute = audio.legacyRoute,
                         endpointType = audio.endpointType,
                         canAddCall = audio.canAddCall,
+                        phoneAccounts = phoneAccounts,
+                        onSelectPhoneAccount = { accountId ->
+                            currentCall?.let { TelecomCallStore.selectPhoneAccount(it.id, accountId) }
+                        },
                         onAnswer = { currentCall?.let { TelecomCallStore.answer(it.id) } },
                         onDecline = { currentCall?.let { TelecomCallStore.reject(it.id) } },
                         onEnd = { currentCall?.let { TelecomCallStore.disconnect(it.id) } },
@@ -169,6 +177,8 @@ private fun InCallScreen(
     legacyAudioRoute: Int,
     endpointType: Int?,
     canAddCall: Boolean,
+    phoneAccounts: List<com.unpainllama.phone.telecom.PhoneAccountOption>,
+    onSelectPhoneAccount: (String) -> Unit,
     onAnswer: () -> Unit,
     onDecline: () -> Unit,
     onEnd: () -> Unit,
@@ -265,7 +275,32 @@ private fun InCallScreen(
 
         Spacer(Modifier.weight(1f))
 
-        if (call == null) {
+        if (call?.state == Call.STATE_SELECT_PHONE_ACCOUNT) {
+            Text("Choose a SIM or calling account to place this call.", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (phoneAccounts.isEmpty()) {
+                Text("No call-capable accounts are currently available.", color = MaterialTheme.colorScheme.error)
+            } else {
+                androidx.compose.material3.AlertDialog(
+                    onDismissRequest = {},
+                    title = { Text("Choose calling account") },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            phoneAccounts.forEach { account ->
+                                TextButton(onClick = { onSelectPhoneAccount(account.id) }) {
+                                    Column(horizontalAlignment = Alignment.Start) {
+                                        Text(account.label)
+                                        account.description?.let {
+                                            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    },
+                    confirmButton = {}
+                )
+            }
+        } else if (call == null) {
             Text("Waiting for Android Telecom…", color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else if (isRinging) {
             Row(

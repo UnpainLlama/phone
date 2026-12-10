@@ -24,6 +24,12 @@ data class CallUiItem(
     val canMergeWithOtherCall: Boolean
 )
 
+data class PhoneAccountOption(
+    val id: String,
+    val label: String,
+    val description: String?
+)
+
 data class CallAudioUiState(
     val muted: Boolean = false,
     val legacyRoute: Int = CallAudioState.ROUTE_EARPIECE,
@@ -105,6 +111,36 @@ object TelecomCallStore {
     }
 
     @Synchronized
+    fun idFor(call: Call): Int? = idsByCall[call]
+
+    fun availablePhoneAccountOptions(): List<PhoneAccountOption> {
+        val service = inCallService ?: return emptyList()
+        return runCatching {
+            val manager = service.getSystemService(android.telecom.TelecomManager::class.java)
+            manager.callCapablePhoneAccounts.mapNotNull { handle ->
+                val account = manager.getPhoneAccount(handle) ?: return@mapNotNull null
+                PhoneAccountOption(
+                    id = "${handle.componentName.flattenToString()}|${handle.id}",
+                    label = account.label?.toString()?.takeIf { it.isNotBlank() } ?: "SIM / calling account",
+                    description = account.shortDescription?.toString()?.takeIf { it.isNotBlank() }
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun selectPhoneAccount(callId: Int, accountKey: String) {
+        val call = find(callId)?.takeIf { it.state == Call.STATE_SELECT_PHONE_ACCOUNT } ?: return
+        val service = inCallService ?: return
+        runCatching {
+            val manager = service.getSystemService(android.telecom.TelecomManager::class.java)
+            val handle = manager.callCapablePhoneAccounts.firstOrNull {
+                "${it.componentName.flattenToString()}|${it.id}" == accountKey
+            } ?: return
+            call.phoneAccountSelected(handle, false)
+        }
+    }
+
+    @Synchronized
     fun ringingCallIds(): List<Int> =
         callsById.mapNotNull { (id, call) ->
             id.takeIf { call.state == Call.STATE_RINGING }
@@ -161,8 +197,8 @@ object TelecomCallStore {
                 displayName = callerName ?: handle.ifBlank { "Unknown caller" },
                 state = call.state,
                 connectTimeMillis = details?.connectTimeMillis ?: 0L,
-                canHold = details?.callCapabilities
-                    ?.and(Call.Details.CAPABILITY_HOLD) != 0,
+                canHold = details != null &&
+                    details.callCapabilities and Call.Details.CAPABILITY_HOLD != 0,
                 isConference = runCatching { call.children.isNotEmpty() }.getOrDefault(false),
                 isVideoCall = (details?.videoState ?: 0) != 0,
                 canMergeWithOtherCall = canMerge

@@ -37,7 +37,7 @@ class PhoneInCallService : InCallService() {
     }
 
     override fun onCallRemoved(call: Call) {
-        notificationManager().cancel(System.identityHashCode(call))
+        TelecomCallStore.idFor(call)?.let(notificationManager()::cancel)
         TelecomCallStore.remove(call)
         super.onCallRemoved(call)
     }
@@ -114,9 +114,11 @@ class PhoneInCallService : InCallService() {
     }
 
     private fun postIncomingCall(call: Call, id: Int) {
-        val details = call.details
-        val number = details.handle?.schemeSpecificPart.orEmpty()
-        val caller = details.callerDisplayName?.takeIf { it.isNotBlank() } ?: number.ifBlank { "Unknown caller" }
+        val details = runCatching { call.details }.getOrNull()
+        val number = details?.handle?.schemeSpecificPart.orEmpty()
+        val caller = details?.callerDisplayName?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?: number.ifBlank { "Unknown caller" }
         val openIntent = Intent(this, InCallActivity::class.java)
             .putExtra(InCallActivity.EXTRA_CALL_ID, id)
         val answerIntent = Intent(this, InCallActivity::class.java)
