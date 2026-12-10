@@ -101,6 +101,7 @@ class InCallActivity : ComponentActivity() {
                             selectedCallId = id
                             TelecomCallStore.selectCall(id)
                         },
+                        onRejectOtherCall = TelecomCallStore::reject,
                         onMerge = TelecomCallStore::mergeCalls
                     )
                 }
@@ -145,6 +146,7 @@ private fun InCallScreen(
     onAddCall: () -> Unit,
     onOpenContacts: () -> Unit,
     onSelectCall: (Int) -> Unit,
+    onRejectOtherCall: (Int) -> Unit,
     onMerge: () -> Unit
 ) {
     var showKeypad by remember { mutableStateOf(false) }
@@ -200,8 +202,27 @@ private fun InCallScreen(
         if (otherCalls.isNotEmpty()) {
             Spacer(Modifier.height(14.dp))
             otherCalls.forEach { other ->
-                TextButton(onClick = { onSelectCall(other.id) }) {
-                    Text("Other call: " + other.displayName + " · " + callStateLabel(other.state))
+                if (other.state == Call.STATE_RINGING) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Incoming call", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+                            Text(other.displayName, fontWeight = FontWeight.Medium)
+                        }
+                        TextButton(onClick = { onRejectOtherCall(other.id) }) {
+                            Text("Decline", color = Color(0xFFE5484D))
+                        }
+                        TextButton(onClick = { onSelectCall(other.id) }) {
+                            Text("Answer", color = PhoneGreen)
+                        }
+                    }
+                } else {
+                    TextButton(onClick = { onSelectCall(other.id) }) {
+                        Text("Other call: " + other.displayName + " · " + callStateLabel(other.state))
+                    }
                 }
             }
         }
