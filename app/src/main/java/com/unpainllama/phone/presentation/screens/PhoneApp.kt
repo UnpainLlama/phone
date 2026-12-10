@@ -127,9 +127,11 @@ fun PhoneApp(
                 PhoneTab.Recents -> RecentsScreen(
                     calls = recentCalls,
                     hasPermission = canReadCallLog,
+                    isDefaultDialer = isDefaultDialer,
                     missedOnly = missedOnly,
                     onFilterChange = { missedOnly = it },
                     onRequestAccess = onRequestDataAccess,
+                    onRequestDefaultDialer = onRequestDefaultDialer,
                     onCall = onDial,
                     onShowDetails = { selectedCall = it }
                 )
@@ -153,7 +155,9 @@ fun PhoneApp(
                 PhoneTab.Voicemail -> VoicemailScreen(
                     calls = recentCalls.filter { it.type == CallLog.Calls.VOICEMAIL_TYPE },
                     hasPermission = canReadCallLog,
+                    isDefaultDialer = isDefaultDialer,
                     onRequestAccess = onRequestDataAccess,
+                    onRequestDefaultDialer = onRequestDefaultDialer,
                     onCall = onDial,
                     onPlay = onOpenVoicemail
                 )
@@ -261,9 +265,11 @@ private fun FavoritesScreen(
 private fun RecentsScreen(
     calls: List<PhoneCallLogEntry>,
     hasPermission: Boolean,
+    isDefaultDialer: Boolean,
     missedOnly: Boolean,
     onFilterChange: (Boolean) -> Unit,
     onRequestAccess: () -> Unit,
+    onRequestDefaultDialer: () -> Unit,
     onCall: (String) -> Unit,
     onShowDetails: (PhoneCallLogEntry) -> Unit
 ) {
@@ -273,7 +279,10 @@ private fun RecentsScreen(
             FilterChip("All", !missedOnly) { onFilterChange(false) }
             FilterChip("Missed", missedOnly) { onFilterChange(true) }
         }
-        if (!hasPermission) PermissionMessage("Allow call history access to display recent calls.", onRequestAccess)
+        if (!hasPermission) PermissionMessage(
+            if (isDefaultDialer) "Allow call history access to display recent calls." else "Set Phone as default to access recent call history.",
+            if (isDefaultDialer) onRequestAccess else onRequestDefaultDialer
+        )
         else if (calls.isEmpty()) EmptyState("No recent calls", "Calls will appear here after they are placed or received.")
         else LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 18.dp)) {
             items(calls, key = { it.id }) { entry ->
@@ -405,13 +414,18 @@ private fun ContactRow(
 private fun VoicemailScreen(
     calls: List<PhoneCallLogEntry>,
     hasPermission: Boolean,
+    isDefaultDialer: Boolean,
     onRequestAccess: () -> Unit,
+    onRequestDefaultDialer: () -> Unit,
     onCall: (String) -> Unit,
     onPlay: (String) -> Unit
 ) {
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Voicemail")
-        if (!hasPermission) PermissionMessage("Allow call history access to check for voicemail entries.", onRequestAccess)
+        if (!hasPermission) PermissionMessage(
+            if (isDefaultDialer) "Allow call history access to check for voicemail entries." else "Set Phone as default to check for voicemail entries.",
+            if (isDefaultDialer) onRequestAccess else onRequestDefaultDialer
+        )
         else if (calls.isEmpty()) EmptyState(
             "No voicemail messages",
             "Voicemail is provided by your carrier. Messages appear here when the phone system exposes them in the call log."
