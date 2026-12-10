@@ -40,10 +40,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.StartActivityForResult()
     ) {
         refreshRoleAndPermissions()
-        if (isDefaultDialer) {
-            requestNotificationsIfNeeded()
-            requestFullScreenIntentAccessIfNeeded()
-        }
+        if (isDefaultDialer) requestIncomingCallPermissions()
     }
 
     private val dataPermissionsRequest = registerForActivityResult(
@@ -148,19 +145,22 @@ class MainActivity : ComponentActivity() {
     private fun requestDataAccess() {
         val permissions = buildList {
             if (!canReadContacts) add(Manifest.permission.READ_CONTACTS)
-            if (!canReadCallLog) add(Manifest.permission.READ_CALL_LOG)
+            if (isDefaultDialer && !canReadCallLog) add(Manifest.permission.READ_CALL_LOG)
         }
         if (permissions.isNotEmpty()) dataPermissionsRequest.launch(permissions.toTypedArray())
     }
 
-    private fun requestNotificationsIfNeeded() {
-        if (Build.VERSION.SDK_INT < 33 ||
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        ) return
-        val prefs = getSharedPreferences("phone_permission_prompts", MODE_PRIVATE)
-        if (prefs.getBoolean("notification_prompt_shown", false)) return
-        prefs.edit().putBoolean("notification_prompt_shown", true).apply()
-        notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+    private fun requestIncomingCallPermissions() {
+        if (Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            val prefs = getSharedPreferences("phone_permission_prompts", MODE_PRIVATE)
+            if (prefs.getBoolean("notification_prompt_shown", false)) return
+            prefs.edit().putBoolean("notification_prompt_shown", true).apply()
+            notificationPermissionRequest.launch(Manifest.permission.POST_NOTIFICATIONS)
+            return
+        }
+        requestFullScreenIntentAccessIfNeeded()
     }
 
     private fun requestFullScreenIntentAccessIfNeeded() {
