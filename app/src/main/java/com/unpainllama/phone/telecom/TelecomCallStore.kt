@@ -247,9 +247,15 @@ object TelecomCallStore {
 
     fun playDtmf(id: Int, digit: Char, pressed: Boolean) {
         if (digit !in "0123456789*#") return
-        find(id)?.takeIf { stateOf(it) == Call.STATE_ACTIVE }?.let { call ->
+        find(id)?.let { call ->
             runCatching {
-                if (pressed) call.playDtmfTone(digit) else call.stopDtmfTone()
+                if (pressed) {
+                    if (stateOf(call) == Call.STATE_ACTIVE) call.playDtmfTone(digit)
+                } else {
+                    // Always stop an outstanding tone, even if Telecom has already moved
+                    // the call from ACTIVE into DISCONNECTING/HOLDING.
+                    call.stopDtmfTone()
+                }
             }
         }
     }
