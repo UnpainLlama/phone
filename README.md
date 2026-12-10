@@ -20,7 +20,7 @@ The Recents screen is intentionally labelled as not connected. This version is n
 - Android SDK Platform 37.2 (API 37)
 - Android Build Tools 37.0.0
 - Android Gradle Plugin 9.5.0
-- Kotlin Gradle plugin version 2.4.10
+- Kotlin Gradle plugin / Compose compiler version 2.4.10
 - Gradle wrapper 9.6.1
 - Minimum Android API 24
 
@@ -49,7 +49,7 @@ The wrapper JAR is stored as base64 text in gradle/wrapper/gradle-wrapper.jar.b6
 
 ## AGP 9 built-in Kotlin note
 
-AGP 9.5 includes built-in Kotlin support. The Kotlin Gradle plugin version 2.4.10 remains pinned centrally, and the Compose compiler plugin is applied at the same version. The separate org.jetbrains.kotlin.android plugin is declared centrally but is not applied to the Android app module, because AGP 9+ already supplies Kotlin compilation and applying that plugin in the module causes a build failure. Gradle 9.6.1 and JDK 17 are retained from the CPANEL prototype. See the Android migration guide and Kotlin Compose compiler migration guide for the required configuration.
+AGP 9.5 includes built-in Kotlin support, so this project does not apply the separate org.jetbrains.kotlin.android plugin. Kotlin Gradle plugin version 2.4.10 remains pinned centrally and is selected through the Compose compiler Gradle plugin at the matching version. The AGP 9 migration guide states that the Android Kotlin plugin is no longer required and conflicts when applied to an AGP 9+ Android module. Gradle 9.6.1 and JDK 17 are retained from the CPANEL prototype.
 
 References:
 - https://developer.android.com/build/releases/agp-9-5-0-release-notes
@@ -58,4 +58,4 @@ References:
 
 ## Testing status
 
-The first CI run reached the Gradle build and failed at plugin application because the module applied org.jetbrains.kotlin.android alongside AGP 9.5 built-in Kotlin. The source has been adjusted to use built-in Kotlin; the follow-up CI run is the build verification. No APK or device result is included until CI produces one.
+The initial CI run failed because the Android Kotlin plugin was applied in an AGP 9.5 module. A second run passed that point but failed resolving the unused plugin marker declared with apply false. Both issues are being addressed by using AGP's built-in Kotlin support and pinning the compiler version through the Compose compiler plugin. No APK or device result is included until CI produces one.
