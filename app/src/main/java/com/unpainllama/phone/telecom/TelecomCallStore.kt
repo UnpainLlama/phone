@@ -1,0 +1,154 @@
+package com.unpainllama.phone.telecom
+
+import android.telecom.Call
+import android.telecom.CallAudioState
+import android.telecom.InCallService
+import android.telecom.VideoProfile
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class CallUiItem(
+    val id: Int,
+    val number: String,
+    val displayName: String,
+    val state: Int,
+    val connectTimeMillis: Long,
+    val canHold: Boolean,
+    val isConference: Boolean
+)
+
+data class CallAudioUiState(
+    val muted: Boolean = false,
+    val route: Int = CallAudioState.ROUTE_EARPIECE,
+    val supportedRouteMask: Int = CallAudioState.ROUTE_EARPIECE
+)
+
+object TelecomCallStore {
+    private val callsById = LinkedHashMap<Int, Call>()
+    private val callbacksById = LinkedHashMap<Int, Call.Callback>()
+    private val mutableCalls = MutableStateFlow<List<CallUiItem>>(emptyList())
+    val calls = mutableCalls.asStateFlow()
+
+    private val mutableAudio = MutableStateFlow(CallAudioUiState())
+    val audio = mutableAudio.asStateFlow()
+
+    @Volatile
+    private var inCallService: InCallService? = null
+
+    fun attach(service: InCallService) {
+        inCallService = service
+        runCatching {
+            service.calls.forEach { call ->
+                if (callsById.values.none { it === call }) add(call)
+            }
+        }
+    }
+
+    fun detach(service: InCallService) {
+        if (inCallService === service) inCallService = null
+    }
+
+    @Synchronized
+    fun add(call: Call): Int {
+        val id = System.identityHashCode(call)
+        if (callsById[id] === call) return id
+        callsById[id] = call
+        val callback = object : Call.Callback() {
+            override fun onStateChanged(call: Call, state: Int) = publish()
+            override fun onDetailsChanged(call: Call, details: Call.Details) = publish()
+            override fun onConferenceableCallsChanged(call: Call, conferenceableCalls: MutableList<Call>) = publish()
+            override fun onCallDestroyed(call: Call) = remove(call)
+        }
+        callbacksById[id] = callback
+        call.registerCallback(callback)
+        publish()
+        return id
+    }
+
+    @Synchronized
+    fun remove(call: Call) {
+        val id = System.identityHashCode(call)
+        callsById.remove(id)
+        callbacksById.remove(id)?.let { callback ->
+            runCatching { call.unregisterCallback(callback) }
+        }
+        publish()
+    }
+
+    fun updateAudioState(state: CallAudioState?) {
+        if (state == null) return
+        mutableAudio.value = CallAudioUiState(
+            muted = state.isMuted,
+            route = state.route,
+            supportedRouteMask = state.supportedRouteMask
+        )
+    }
+
+    @Synchronized
+    private fun publish() {
+        mutableCalls.value = callsById.values.map { call ->
+            val details = call.details
+            val handle = details.handle?.schemeSpecificPart.orEmpty()
+            val display = details.callerDisplayName
+                ?.takeIf { it.isNotBlank() }
+                ?: handle.ifBlank { "Unknown caller" }
+            CallUiItem(
+                id = System.identityHashCode(call),
+                number = handle,
+                displayName = display,
+                state = call.state,
+                connectTimeMillis = details.connectTimeMillis,
+                canHold = details.callCapabilities and Call.Details.CAPABILITY_HOLD != 0,
+                isConference = call.children.isNotEmpty()
+            )
+        }
+    }
+
+    private fun find(id: Int): Call? = synchronized(this) { callsById[id] }
+
+    fun answer(id: Int) {
+        find(id)?.answer(VideoProfile.STATE_AUDIO_ONLY)
+    }
+
+    fun reject(id: Int) {
+        find(id)?.reject(false, null)
+    }
+
+    fun disconnect(id: Int) {
+        find(id)?.disconnect()
+    }
+
+    fun toggleHold(id: Int) {
+        find(id)?.let { call ->
+            if (call.state == Call.STATE_HOLDING) call.unhold() else call.hold()
+        }
+    }
+
+    fun playDtmf(id: Int, digit: Char, pressed: Boolean) {
+        find(id)?.let { call ->
+            if (pressed) call.playDtmfTone(digit) else call.stopDtmfTone()
+        }
+    }
+
+    fun mergeCalls() {
+        val current = synchronized(this) { callsById.values.toList() }
+        val first = current.firstOrNull { it.state == Call.STATE_ACTIVE }
+        val second = current.firstOrNull { it !== first && it.state == Call.STATE_HOLDING }
+        if (first != null && second != null) runCatching { first.conference(second) }
+    }
+
+    fun setMuted(muted: Boolean) {
+        inCallService?.setMuted(muted)
+    }
+
+    fun toggleSpeaker() {
+        val service = inCallService ?: return
+        val audioState = service.callAudioState ?: return
+        val next = if (audioState.route == CallAudioState.ROUTE_SPEAKER) {
+            CallAudioState.ROUTE_EARPIECE
+        } else {
+            CallAudioState.ROUTE_SPEAKER
+        }
+        service.setAudioRoute(next)
+    }
+}
